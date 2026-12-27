@@ -4,9 +4,9 @@ Engineering Ops for Herdr combines a Linear Kanban board, GitHub pull requests a
 
 **Published beta releases:** [Desktop v0.4.6](https://github.com/solveitag/herdr-ops-desktop/releases/tag/v0.4.6) and [Android v0.1.25, build 42](https://github.com/solveitag/herdr-ops-android/releases/tag/v0.1.25). The separate Android release includes the signed APK and verification files.
 
-![Engineering Ops](preview.png)
+![Engineering Ops for Herdr desktop and Android companion](preview.png)
 
-*Fictional desktop v0.4.6 illustration. It is not a native capture and contains no live session data.*
+*Fictional desktop v0.4.6 and Android v0.1.25 illustrations on the blue gallery cover. They are not native captures and contain no live session data.*
 
 ## Android companion
 
@@ -14,7 +14,7 @@ Engineering Ops for Herdr combines a Linear Kanban board, GitHub pull requests a
 
 ## Current assignment reporting
 
-Desktop v0.4.6 and Android v0.1.25 retain opt-in [explicit assignment reporting](../docs/CURRENT_TICKET_REPORTING.md) from reviewed Codex and Claude Code prompt hooks. Current ticket IDs and scoped Linear titles update together. Live background agents appear in the desktop rail without attached panes, but cannot be focused or renamed there. Historical or unconfirmed reports are not current. The preview above illustrates the desktop label filter and grouped agent rail.
+Desktop v0.4.6 and Android v0.1.25 retain opt-in [explicit assignment reporting](../docs/CURRENT_TICKET_REPORTING.md) from reviewed Codex and Claude Code prompt hooks. Current ticket IDs and scoped Linear titles update together. Live background agents appear in the desktop rail without attached panes, but cannot be focused or renamed there. Historical or unconfirmed reports are not current. The gallery cover illustrates desktop label filters and grouped agents on the Android companion.
 
 ## What's new in v0.4.6
 
