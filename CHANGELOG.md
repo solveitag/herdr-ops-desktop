@@ -1,13 +1,13 @@
 # Release notes
 
-## 0.4.6 (beta candidate)
+## 0.4.6 (beta)
 
 - Added discovered Linear labels with searchable multi-selection and any/all matching; PR search and filters.
 - Added workspace dashboards, workspace-aware agent filtering/grouping, three saved local filter views, optional Attention preferences and public feedback links.
 - Improved light-mode contrast and added the matching app icon.
 - Observe an independently managed Android bridge without owning or stopping it. Provider workers still need owner startup and read-only keys after a reboot.
-- The public candidate does not expose terminal relocation. Existing agent sessions and native permission handling remain under Herdr control.
-- The development pilot verified the updated desktop layout, signed Android build 41, and manual recovery after reboot. The exact public export still requires native checks and the matching signed Android build 42 before release.
+- The public beta does not expose terminal relocation. Existing agent sessions and native permission handling remain under Herdr control.
+- The development pilot verified the updated desktop layout and manual recovery after reboot. The final public source passed Linux and Windows CI and both isolated native mod checks. The matching Android build 42 was signed, installed and connected; the public bridge code passed read-only live inventory and provider freshness checks without replacing the running bridge.
 
 ## 0.4.2 (beta)
 
