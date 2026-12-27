@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { laneFor, ticketKeys, associateAgent, matchAgents, agentRoster, filterIssues, parseSnapshot, freshness, attention, attentionGroups, parseWorkerStatus, workerOnline } from '../mods/engineering-ops/model.js';
-import { engineeringTheme, OPS_LIGHT_THEME } from '../mods/engineering-ops/model.js';
+import { engineeringTheme, OPS_LIGHT_THEME, engineeringTone, panelBorder, controlStyle, fieldStyle } from '../mods/engineering-ops/model.js';
 test('light mod palette meets text and control contrast targets without mutating the native theme',()=>{
  const native={chrome:'#000000',surface:'#111111',custom:'#123456'};
  assert.equal(engineeringTheme(native,true),native);
@@ -10,10 +10,30 @@ test('light mod palette meets text and control contrast targets without mutating
  assert.equal(light.custom,native.custom);assert.equal(native.surface,'#111111');
  const luminance=hex=>hex.slice(1).match(/../g).map(x=>parseInt(x,16)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4).reduce((sum,v,i)=>sum+v*[0.2126,0.7152,0.0722][i],0);
  const contrast=(a,b)=>{const values=[luminance(a),luminance(b)].sort((x,y)=>y-x);return (values[0]+0.05)/(values[1]+0.05);};
- for(const bg of ['chrome','surface','raised']){
-  for(const fg of ['foreground','muted','dim','accent','blocked','idle'])assert.ok(contrast(OPS_LIGHT_THEME[fg],OPS_LIGHT_THEME[bg])>=4.5,`${fg} on ${bg}`);
+ for(const bg of ['chrome','surface','raised','selected','hover','field']){
+  for(const fg of ['foreground','muted','dim','accent','blocked','idle','selectedInk'])assert.ok(contrast(OPS_LIGHT_THEME[fg],OPS_LIGHT_THEME[bg])>=4.5,`${fg} on ${bg}`);
   assert.ok(contrast(light.border,light[bg])>=3,`border on ${bg}`);
+  assert.ok(contrast(light.accent,light[bg])>=3,`active border on ${bg}`);
  }
+ for(const key of ['backlog','queue','working','review','done','blocked','high']){
+  const c=engineeringTone(key,false);
+  for(const bg of [c.fill,c.wash,light.chrome,light.surface,light.raised,light.selected,light.hover]){
+   assert.ok(contrast(c.ink,bg)>=4.5,`${key} ink on ${bg}`);
+  }
+ }
+ assert.notEqual(light.panelBorder,light.border);
+ assert.equal(panelBorder(light),light.panelBorder);
+ assert.equal(panelBorder(native),native.border);
+ assert.deepEqual(controlStyle(light,true),{fill:light.selected,border:light.accent,ink:light.selectedInk,hover:light.selected});
+ assert.deepEqual(controlStyle(light,false),{fill:light.surface,border:light.border,ink:light.muted,hover:light.hover});
+ assert.notEqual(light.selected,light.hover);assert.notEqual(light.selected,light.raised);
+ assert.deepEqual(fieldStyle(light,true),{fill:light.field,border:light.accent});
+ assert.deepEqual(fieldStyle(light,false),{fill:light.field,border:light.border});
+ const host={surface:'surface',raised:'raised',border:'border',accent:'accent',muted:'muted',foreground:'foreground'};
+ assert.deepEqual(controlStyle(host,true),{fill:'raised',border:'accent',ink:'foreground',hover:'raised'});
+ assert.deepEqual(controlStyle(host,false),{fill:'surface',border:'border',ink:'muted',hover:'raised'});
+ assert.deepEqual(fieldStyle(host,false,host.muted),{fill:'raised',border:'muted'});
+ assert.deepEqual(engineeringTone('working',true),{ink:'#7DD3FC',fill:'#153E59',wash:'#172C3D',light:false});
 });
 const now=Date.parse('2026-12-15T21:00:00Z');
 const issue=(identifier,status,statusType,extra={})=>({identifier,title:identifier,priority:2,updatedAt:new Date(now).toISOString(),completedAt:null,status,statusType,project:'Project Nimbus',...extra});
@@ -866,4 +886,81 @@ test('structured reports require exact live current assignment and allowed issue
  assert.deepEqual(structuredAgentReports(a,[t],issues,true,at).map(r=>r.kind),['progress','handoff']);
  t.labels['engineering-ops.assignment']=context+':DEV-2';
  assert.deepEqual(structuredAgentReports(a,[t],[...issues,{identifier:'DEV-2'}],true,at),[]);
+});
+
+test('independent bridge profile preserves status but excludes bridge ownership',async()=>{
+ const m=await import('../mods/engineering-ops/model.js');
+ const legacy={version:1,mode:'wsl',desktopRepo:'/home/example/desktop',distro:'Ubuntu-24.04',user:'operator',bridgeRepo:'/home/example/mobile',approvals:false,terminalView:false,activityEvents:false};
+ const home='C:/Users/Example/.config/herdr-app';
+ assert.deepEqual(m.readServiceProfile(JSON.stringify(legacy)),legacy);
+ const external={...legacy,externalBridge:true};
+ assert.deepEqual(m.readServiceProfile(JSON.stringify(external)),external);
+ for(const action of ['start','status']){
+   const args=m.serviceConsoleArgs(external,home,action);
+   assert.ok(args.includes('--bridge-external'));
+   assert.ok(args.includes('--bridge-repo'));
+   assert.ok(!args.includes('--bridge-windows-core')&&!args.includes('--bridge-approvals'));
+ }
+ assert.ok(!m.serviceConsoleArgs(external,home,'stop').some(v=>v.startsWith('--bridge')));
+ assert.ok(m.serviceConsoleArgs(external,home,'status','demo-check').includes('--diagnostic-id'));
+ assert.throws(()=>m.serviceProfile({...external,approvals:true}));
+ assert.throws(()=>m.serviceProfile({...external,externalBridge:'yes'}));
+ assert.throws(()=>m.serviceProfile({...external,bridgeRepo:''}));
+});
+
+test('custom label identity, unknown and empty metadata, PR status and exact searches',async()=>{
+  const m=await import('../mods/engineering-ops/model.js');
+  const a={labels:[{id:'id-a',name:'Ready for testing'}],labelsComplete:true};
+  const b={labels:[{id:'id-b',name:'Ready for testing'}],labelsComplete:true};
+  assert.equal(m.labelOptions([a,b]).length,2);
+  assert.notEqual(m.labelOptions([a,b])[0].name,m.labelOptions([a,b])[1].name);
+  assert.equal(m.matchesLabel(a,'label:id-b'),false);
+  assert.equal(m.matchesLabel(a,'label:id-a'),true);
+  assert.equal(m.matchesLabel({},'none'),false);
+  assert.equal(m.matchesLabel({labels:[],labelsComplete:true},'none'),true);
+  assert.equal(m.matchesLabel({labels:[],labelsComplete:false},'unknown'),true);
+  assert.equal(m.matchesLabel({labels:[{id:'bad',name:'\n'}],labelsComplete:true},'none'),false);
+  const p={number:12,title:'Example release',ticketKey:'DEV-12',state:'OPEN',checks:'PENDING',review:'APPROVED',mergeable:'CONFLICTING'};
+  const q={...p,number:123,ticketKey:null};
+  assert.deepEqual(m.searchPRs([p,q],'#12 release'),[p]);
+  assert.deepEqual(m.searchPRs([p,q],'DEV-12'),[p]);
+  assert.deepEqual(m.filterPRs([p,q],'pending',true),[]);
+  assert.deepEqual(m.filterPRs([p,q],'approved'),[p,q]);
+  assert.deepEqual(m.filterPRs([p,q],'unlinked'),[q]);
+});
+
+test('multi-label any/all preserves missing data and exclusive sentinel selection', async()=>{
+  const m=await import('../mods/engineering-ops/model.js');
+  const a={id:'a',name:'QA'},b={id:'b',name:'Feature'};
+  const issue={labels:[a],labelsComplete:false};
+  assert.equal(m.matchesLabels(issue,['label:a','label:b']),true);
+  assert.equal(m.matchesLabels(issue,['label:a','label:b'],true),false);
+  assert.equal(m.matchesLabels({...issue,labels:[a,b]},['label:a','label:b'],true),true);
+  assert.equal(m.matchesLabels(issue,['none']),false);
+  assert.equal(m.matchesLabels(issue,['unknown']),true);
+  assert.deepEqual(m.toggleLabelSelection(['label:a','label:b'],'none'),['none']);
+  assert.deepEqual(m.toggleLabelSelection(['none'],'label:a'),['label:a']);
+  assert.deepEqual(m.toggleLabelSelection(['label:a'],'label:a'),[]);
+  assert.deepEqual(m.toggleLabelSelection(['label:a'],'all'),[]);
+});
+
+test('local view slots validate scope, labels and preferences; agent attention is never muted',async()=>{
+ const m=await import('../mods/engineering-ops/model.js');
+ const config={version:1,linear:{team:'ENG',projects:['Atlas']},github:null};
+ const value={project:'Atlas',labels:['label:item-1','label:item-2'],matchAll:true,prFilter:'failed',lane:'working',showReview:true,showBacklog:false};
+ assert.deepEqual(m.viewPreset(value,config),value);
+ assert.equal(m.viewPreset({...value,labels:['none','label:item-1']},config),null);
+ const raw=JSON.stringify({version:1,scope:config,slots:[value,null,null],attention:{github:false,linearReview:false}});
+ assert.deepEqual(m.readViewPrefs(raw,config).slots[0],value);
+ assert.deepEqual(m.readViewPrefs(raw,{...config,linear:{team:'TWO',projects:['Atlas']}}).slots,[null,null,null]);
+ const alerts=['blocked','error','decision','github','review'].map(kind=>({kind}));
+ assert.deepEqual(m.visibleAttention(alerts,m.readViewPrefs(raw,config).attention),alerts.slice(0,3));
+});
+test('workspace dashboard counts only exact current linked assignments and reports partial inventory',async()=>{
+ const m=await import('../mods/engineering-ops/model.js');
+ const roster=[{space:'m/spa',ticket:'ENG-1',assignment:{ticket:'ENG-1'},status:'working'},{space:'m/spb',ticket:'ENG-1',assignment:null,status:'blocked'}];
+ const spaces=[{id:'m/spa',name:'Atlas',machine:'m'},{id:'m/spb',name:'Atlas',machine:'m'}];
+ const result=m.workspaceDashboard(roster,spaces,[{name:'m',layout:'ready'}],true,true,[{state:'OPEN',ticketKey:'ENG-1'}],[{identifier:'ENG-1'}]);
+ assert.deepEqual(result.rows.map(r=>[r.working,r.attention,r.linked,r.openPRs]),[[1,0,1,1],[0,1,0,0]]);
+ assert.equal(m.workspaceDashboard(roster,spaces,[{name:'m',layout:'loading'}],true,true,[],[]).rows[0].working,null);
 });

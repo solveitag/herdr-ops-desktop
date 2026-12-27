@@ -1,36 +1,52 @@
 import { View, div } from 'gpui-kit';
-import { engineeringTheme, structuredAgentReports } from './model.js';
+import { VIEW_PREFS_FILE, DEFAULT_ATTENTION_PREFS, viewPreset, readViewPrefs, visibleAttention, workspaceDashboard } from './model.js';
+import { engineeringTheme, engineeringTone, panelBorder, controlStyle, fieldStyle, structuredAgentReports } from './model.js';
 import { providerHealthState, HEALTH_STATE_LABELS, nativeCoreHealth, bridgeHealth, readBridgeObservation, BRIDGE_HEALTH_FILE } from './model.js';
 import * as kit from 'gpui-kit';
 import * as base from 'gpui-base';
 import { h_flex, v_flex } from 'gpui-base';
 import * as herdrApi from 'herdr';
 import { agents, panes, appHome, readTextFile, writeTextFile, checking, run, theme, settings, commands } from 'herdr';
-import { laneFor, SEARCH_KEY, normalizeSearch, sharedSearch, searchedIssues, hiddenActiveTickets, isActiveAgent, linearIssueUrl, matchTrackedAgents, trackedAgentRoster, trackingState, liveTerminalRecords, includeBackgroundAgents, visibleBoardLanes, filterIssues, freshness, attentionGroups, attentionAgentContext, resolveAttentionAgent, workerOnline, syncHealth, githubFreshness, visiblePRs, indexPRsForTickets, checkBadge, prCardBadge, PR_FILTERS, filterPRs, prCounts, prFilterNeedsLive, SPLIT_PRESETS, parseIntegrationConfig, parseLinearCatalog, catalogCurrent, selectedConfig, parsePortableBoard, parseGithubCatalog, withGithubMapping, parsePortableGithub, parseScopedWorker, sameScope, ActivityTimeline, activitySamples, filteredActivity, activityContext, activityContextLookup, boundedPage, activityHeadline, activityTime, activityAttentionCurrent, APP_VERSION, HISTORY_DAYS, HISTORY_LIMIT, HISTORY_FILE, HISTORY_OFF, historyPayload, readHistory, engineeringReport, SERVICES_PROFILE_FILE, serviceAppHome, serviceProfile, readServiceProfile, serviceConsoleArgs, serviceCheckoutFromPicker } from './model.js';
+import { laneFor, SEARCH_KEY, normalizeSearch, sharedSearch, searchedIssues, issueLabels, labelsKnown, labelOptions, matchesLabels, toggleLabelSelection, searchPRs, hiddenActiveTickets, isActiveAgent, linearIssueUrl, matchTrackedAgents, trackedAgentRoster, trackingState, liveTerminalRecords, includeBackgroundAgents, visibleBoardLanes, filterIssues, freshness, attentionGroups, attentionAgentContext, resolveAttentionAgent, workerOnline, syncHealth, githubFreshness, visiblePRs, indexPRsForTickets, checkBadge, prCardBadge, PR_FILTERS, filterPRs, prCounts, prFilterNeedsLive, SPLIT_PRESETS, parseIntegrationConfig, parseLinearCatalog, catalogCurrent, selectedConfig, parsePortableBoard, parseGithubCatalog, withGithubMapping, parsePortableGithub, parseScopedWorker, sameScope, ActivityTimeline, activitySamples, filteredActivity, activityContext, activityContextLookup, boundedPage, activityHeadline, activityTime, activityAttentionCurrent, APP_VERSION, HISTORY_DAYS, HISTORY_LIMIT, HISTORY_FILE, HISTORY_OFF, historyPayload, readHistory, engineeringReport, SERVICES_PROFILE_FILE, serviceAppHome, serviceProfile, readServiceProfile, serviceConsoleArgs, serviceCheckoutFromPicker } from './model.js';
 
-// Solid semantic accents with separate dark/light foregrounds and surfaces.
-const PALETTE={
-  backlog:['#AABBD0','#303C50','#202733','#374C65','#DCE6F1','#F1F5FA'],
-  queue:['#C4B5FD','#382C58','#282238','#6543B2','#E9DFFF','#F5F1FC'],
-  working:['#7DD3FC','#153E59','#172C3D','#075985','#D6EDFC','#EEF7FC'],
-  review:['#FCD34D','#48341C','#30281E','#854D0E','#FCEBC4','#FDF7E9'],
-  done:['#6EE7B7','#164B3A','#17332C','#086448','#D4F3E2','#ECF8F1'],
-  blocked:['#FCA5A5','#54292D','#312125','#991B1B','#FCE1E1','#FDF2F2'],
-  high:['#FDBA74','#4C3120','#30251D','#9A3412','#FFEDD5','#FFF7ED']
-};
-const tone=(name,dark)=>{
-  const c=PALETTE[name]||PALETTE.backlog;
-  const n=dark?0:3;
-  return {ink:c[n],fill:c[n+1],wash:c[n+2]};
-};
+const tone=engineeringTone;
 const priorityLabel=['No priority','Urgent','High','Medium','Low'];
 const priorityTone=['backlog','blocked','high','working','backlog'];
 const dot=(color)=>div().size(7).rounded(4).bg(color).flex_none();
+// The bundled full-color SVG uses the Android launcher foreground paths.
+// A fixed-size native rendition remains visible if an older host cannot load
+// a full-color image (or a side-by-side staging copy lacks its asset).
+const brandMark=()=>{
+  const size=26,scale=size/76,origin=16;
+  const tile=div().id('ops-brand-mark').size(size).flex_none().relative().overflow_hidden()
+    .rounded(15*scale).bg('#122335');
+  const rect=(x,y,w,h,r,color)=>div().absolute().left((x-origin)*scale).top((y-origin)*scale)
+    .w(w*scale).h(h*scale).rounded(r*scale).bg(color);
+  tile.child(rect(25,29,58,50,6,'#30475E')).child(rect(28,32,52,44,3,'#1D3145'));
+  for(const [x,color,heights] of [[33,'#B9A6F9',[9,10,9]],[48,'#68CAF0',[9,13]],[63,'#70E0B3',[9,13]]]){
+    heights.forEach((h,i)=>tile.child(rect(x,[37,49,62][i],12,h,3,color)));
+  }
+  // Small native check and agent signal; the SVG restores their exact edges.
+  for(const [x,y] of [[65,55],[67,57],[69,55],[71,53]])tile.child(rect(x,y,3,3,0,'#F3F7FC'));
+  tile.child(rect(68,58,16,16,8,'#122335')).child(rect(71,61,10,10,5,'#F9CA67'));
+  if(typeof kit.image==='function'){
+    try{
+      tile.child(kit.image('mods/engineering-ops/ops-brand.svg').id('ops-brand-image')
+        .absolute().top(0).left(0).size(size));
+    }catch(_){/* Leave the local native mark visible. */}
+  }
+  return tile;
+};
 const text=(value,color,size=12)=>div().text_size(size).text_color(color).child(String(value));
-const badge=(label,c)=>h_flex().h(20).px(7).rounded(4).bg(c.fill).items_center().flex_none().child(text(label,c.ink,10));
-const button=(id,label,selected,t,onClick)=>h_flex().id(id).h(28).px(9).items_center().flex_none().rounded(5).border(1)
- .border_color(selected?t.accent:t.border).bg(selected?t.raised:t.surface).cursor_pointer().hover(s=>s.bg(t.raised))
- .on_click(onClick).child(text(label,selected?t.foreground:t.muted,11));
+const badge=(label,c)=>h_flex().h(20).px(7).rounded(4).bg(c.fill).items_center().flex_none().child(text(label,c.ink,c.light?11:10));
+const button=(id,label,selected,t,onClick)=>{
+  const c=controlStyle(t,selected);
+  const caption=text(label,c.ink,11);
+  if(t.opsLight===true&&selected)caption.font_semibold();
+  return h_flex().id(id).h(28).px(9).items_center().flex_none().rounded(5).border(1)
+    .border_color(c.border).bg(c.fill).cursor_pointer().hover(s=>s.bg(c.hover))
+    .on_click(onClick).child(caption);
+};
 const agentTone=(status,dark)=>tone((status==='blocked'||status==='error')?'blocked':status==='working'?'working':status==='done'?'done':'backlog',dark);
 // Native horizontal scrollbar wrappers can expand on the cross axis. Keep each
 // toolbar inside a vertically bounded, non-growing viewport, independent of
@@ -43,7 +59,7 @@ export default class EngineeringOps extends View {
   init(_p,cx) {
     this.stackId='ops-terminal-stack';
     this.snapshot=null; this.error=''; this.loading=false; this.refreshEpoch=0; this.refreshStartedAt=null; this.refreshTask=null; this.refreshNotice=''; this.historyPausedAfterTimeout=false; this.project='All'; this.mode='board'; this.lane='working'; this.width=1200; this.showBacklog=false; this.showReview=false;
-    this.worker=null; this.githubWorker=null; this.workerStatusError=false; this.githubStatusError=false; this.githubSnapshot=null; this.githubError=''; this.prTicket=null; this.prNumber=null; this.prFilter='all'; this.layoutError=''; this.pending=null; this.requestError='';  this.visibleSync='';
+    this.worker=null; this.githubWorker=null; this.workerStatusError=false; this.githubStatusError=false; this.githubSnapshot=null; this.githubError=''; this.prTicket=null; this.prNumber=null; this.prFilter='all';this.prQuery='';this.labelFilters=[];this.labelMatchAll=false;this.labelPickerOpen=false;this.labelDraft=[];this.labelDraftAll=false;this.labelQuery='';this.labelPage=0; this.layoutError=''; this.pending=null; this.requestError='';  this.visibleSync='';
     this.config=null;this.activeRaw=null;this.catalog=null;this.catalogRaw=null;this.configRaw=null;
     this.timeline=new ActivityTimeline();this.activitySource='All';this.activityExpanded=null;this.activityPage=0;this.activityPageKey='';this.lanePages=new Map();this.boardPageKey='';
     this.helpCopy=null;this.helpReturn='board';this.helpTopic='overview';this.helpQuery='';this.helpSearchInput=null;this.reportPeriod='today';this.reportPage=0;this.reportPageKey='';this.historyDays=0;this.historyScope=null;this.historyRaw=null;this.historyReady=false;this.historyBusy=false;this.historyError='';this.historySavedCount=0;
@@ -51,8 +67,10 @@ export default class EngineeringOps extends View {
     this.integrationError='';this.integrationNote='';this.setupLoading=false;this.setupSaving=false;this.draftTeam=null;this.draftProjects=[];this.setupPrevious=null;this.githubCatalog=null;this.githubCatalogRaw=null;this.draftGithub=undefined;
     this.serviceBusy=false;this.serviceLoaded=false;this.serviceRaw=null;this.serviceProfile=null;this.serviceError='';this.serviceNote='';this.serviceReview=null;this.serviceEditing=true;this.serviceReboot=false;this.serviceInputs={};
     this.bridgeEvidence={setup:'unknown'};this.bridgeDiagnosticRequest=null;this.healthSelection=null;
+    this.viewPrefs=readViewPrefs(null,null);this.prefsNotice='';this.prefsBusy=false;
     if (checking()) return;
     this.initSearch();
+    this.loadViewPrefs(cx);
     cx.timer.every(10000,cx=>this.refresh(cx));
     this.refresh(cx);
   }
@@ -60,6 +78,10 @@ export default class EngineeringOps extends View {
     if(!base.InputState?.new||!base.Input?.new)return;
     this.searchInput=base.InputState.new({placeholder:'Ticket ID or agent',value:sharedSearch(herdrApi)});
     this.searchInput.on('change',(_,cx)=>this.setSearch(this.searchInput.value(),cx));
+    this.labelSearchInput=base.InputState.new({placeholder:'Find a label',value:''});
+    this.labelSearchInput.on('change',(_,cx)=>{this.labelQuery=normalizeSearch(this.labelSearchInput.value());this.labelPage=0;cx.notify();});
+    this.prSearchInput=base.InputState.new({placeholder:'PR #, title or ticket',value:''});
+    this.prSearchInput.on('change',(_,cx)=>{this.prQuery=normalizeSearch(this.prSearchInput.value());cx.notify();});
     this.helpSearchInput=base.InputState.new({placeholder:'Search help',value:this.helpQuery});
     this.helpSearchInput.on('change',(_,cx)=>{
       this.helpQuery=String(this.helpSearchInput.value()??'').slice(0,120);cx.notify();
@@ -82,7 +104,7 @@ export default class EngineeringOps extends View {
     // gpui-base inputs are unstyled; this native frame remains identifiable
     // when empty and inherits the host's light or dark appearance.
     return h_flex().id('ops-search-field').w(238).h(30).px(7).gap(6).items_center().flex_none()
-      .rounded(5).border(1).border_color(query?t.accent:t.muted).bg(t.raised)
+      .rounded(5).border(1).border_color(fieldStyle(t,Boolean(query),t.muted).border).bg(fieldStyle(t).fill)
       .child(text('Search',t.foreground,11).id('ops-search-label').flex_none().cursor_pointer().on_click(()=>this.searchInput.focus?.()))
       .child(base.Input.new(this.searchInput).id('ops-ticket-search').w(170).h(26).flex_none());
   }
@@ -173,7 +195,8 @@ export default class EngineeringOps extends View {
           if(!bridgeEvidence.requestValid)this.bridgeDiagnosticRequest=null;
         }
         if(!sameScope(this.config,config)){
-          this.pending=null;this.requestError='';this.project='All';this.prTicket=null;this.prNumber=null;this.prFilter='all';this.activityExpanded=null;
+          this.viewPrefs.slots=[null,null,null];
+          this.pending=null;this.requestError='';this.project='All';this.prTicket=null;this.prNumber=null;this.prFilter='all';this.prQuery='';this.prSearchInput?.set_value('');this.labelFilters=[];this.labelMatchAll=false;this.labelPickerOpen=false;this.labelDraft=[];this.labelDraftAll=false;this.labelQuery='';this.labelPage=0;this.activityExpanded=null;
         }
         this.config=config;this.activeRaw=raw;this.snapshot=board;this.githubSnapshot=github;
         this.worker=linear;this.githubWorker=ghWorker;this.error=linearError;this.githubError=githubError;
@@ -475,7 +498,7 @@ export default class EngineeringOps extends View {
       const box=v_flex().id(`sync-health-${id}`);
       const note=h.key==='core'&&h.state==='current'?'Reports are not proof of agent liveness or task success.':
         h.key==='bridge'&&h.state==='unknown'?'Check connectivity and trust on the phone.':h.tone!=='done'?h.detail:'';
-      return (columns>1?box.flex_1():box.w_full().flex_none()).min_w(0).gap(4).p(7).rounded(6).border(1).border_color(selected?t.accent:t.border).bg(t.surface)
+      return (columns>1?box.flex_1():box.w_full().flex_none()).min_w(0).gap(4).p(7).rounded(6).border(1).border_color(selected?t.accent:panelBorder(t)).bg(t.surface)
         .child(h_flex().items_center().gap(5).flex_wrap().child(dot(color.ink)).child(text(h.source,t.foreground,13)).child(badge(h.label,color)))
         .children(compactFacts(h).map(summaryLine))
         .children(note?[text(note,h.tone==='done'?t.muted:color.ink,10).whitespace_normal()]:[])
@@ -493,7 +516,7 @@ export default class EngineeringOps extends View {
         pairs.push((columns>1?h_flex():v_flex()).gap(6).children(facts.slice(i,i+columns).map(([label,value])=>v_flex().flex_1().min_w(0).gap(1)
           .child(text(label,t.muted,10)).child(text(value,t.foreground,11).whitespace_normal()))));
       }
-      return v_flex().id('health-detail-panel').w_full().min_w(0).flex_none().gap(5).p(8).rounded(6).border(1).border_color(t.border).bg(t.surface)
+      return v_flex().id('health-detail-panel').w_full().min_w(0).flex_none().gap(5).p(8).rounded(6).border(1).border_color(panelBorder(t)).bg(t.surface)
         .child(h_flex().items_center().gap(6).flex_wrap().child(text(h.source+' evidence',t.foreground,13)).child(badge(h.label,color)))
         .child(text(h.detail,color.ink,11).whitespace_normal())
         .children(h.freshnessLimit?[text(`Cache freshness limit: ${h.freshnessLimit}`,t.muted,10)]:[]).children(pairs)
@@ -538,7 +561,7 @@ export default class EngineeringOps extends View {
       if(profile)serviceAppHome(mode,appHome());
       this.serviceRaw=raw;this.serviceProfile=profile;this.serviceMode=mode;
       if(this.bridgeDiagnosticRequest?.raw!==raw){this.bridgeDiagnosticRequest=null;this.bridgeEvidence={setup:profile?.bridgeRepo?'configured':'optional'};}
-      this.serviceFlags={approvals:profile?.approvals||false,terminalView:profile?.terminalView||false,activityEvents:profile?.activityEvents||false};
+      this.serviceFlags={approvals:profile?.approvals||false,terminalView:profile?.terminalView||false,activityEvents:profile?.activityEvents||false,externalBridge:profile?.externalBridge||false};
       this.serviceInputs={};
       if(base.InputState?.new&&base.Input?.new)for(const [key,placeholder] of [['desktopRepo','/path/to/desktop-checkout'],['distro','e.g. Ubuntu-24.04'],['user','e.g. operator'],['bridgeRepo','/path/to/mobile-checkout (optional)']]){
         const input=base.InputState.new({placeholder,value:profile?.[key]||''});
@@ -575,12 +598,13 @@ export default class EngineeringOps extends View {
   serviceDraft(){
     const value=key=>String(this.serviceInputs?.[key]?.value()??'').trim();
     const bridgeRepo=value('bridgeRepo');
+    if(this.serviceFlags.externalBridge&&!bridgeRepo){this.serviceInputs.bridgeRepo?.focus?.();throw new Error('Choose the existing independently managed mobile checkout.');}
     if(this.serviceMode==='wsl'&&!value('distro')){this.serviceInputs.distro?.focus?.();throw new Error('Enter your existing WSL distribution.');}
     if(this.serviceMode==='wsl'&&!value('user')){this.serviceInputs.user?.focus?.();throw new Error('Enter your existing WSL non-root username.');}
     if(!value('desktopRepo')){this.serviceInputs.desktopRepo?.focus?.();throw new Error('Enter the absolute path to your reviewed desktop checkout.');}
     const profile=serviceProfile({version:1,mode:this.serviceMode,desktopRepo:value('desktopRepo'),
       distro:this.serviceMode==='wsl'?value('distro'):'',user:this.serviceMode==='wsl'?value('user'):'',
-      bridgeRepo,approvals:Boolean(bridgeRepo&&this.serviceFlags.approvals),terminalView:Boolean(bridgeRepo&&this.serviceFlags.terminalView),activityEvents:Boolean(bridgeRepo&&this.serviceFlags.activityEvents)});
+      bridgeRepo,externalBridge:Boolean(bridgeRepo&&this.serviceFlags.externalBridge),approvals:Boolean(bridgeRepo&&!this.serviceFlags.externalBridge&&this.serviceFlags.approvals),terminalView:Boolean(bridgeRepo&&!this.serviceFlags.externalBridge&&this.serviceFlags.terminalView),activityEvents:Boolean(bridgeRepo&&!this.serviceFlags.externalBridge&&this.serviceFlags.activityEvents)});
     serviceAppHome(profile.mode,appHome());
     return profile;
   }
@@ -591,7 +615,7 @@ export default class EngineeringOps extends View {
     catch(error){const message=error?.message;this.serviceError=[
       'Enter your existing WSL distribution.','Enter your existing WSL non-root username.',
       'Enter the absolute path to your reviewed desktop checkout.','Desktop checkout must be an absolute Linux path.',
-      'Mobile checkout must be empty or an absolute Linux path.','Choose an existing WSL distribution and non-root user',
+      'Mobile checkout must be empty or an absolute Linux path.','Choose the existing independently managed mobile checkout.','Choose an existing WSL distribution and non-root user',
       'Use Linux or Windows with a standard WSL drive mount'
     ].includes(message)?message:'Check the setup fields. Use absolute Linux paths and the existing non-root WSL user.';cx.notify();return;}
     const expected=this.serviceRaw,payload=JSON.stringify(next||{version:1,enabled:false});
@@ -606,7 +630,7 @@ export default class EngineeringOps extends View {
         this.serviceNote=next?'Setup saved locally. Review your settings below, then start services when ready. No service was started.':'Local setup forgotten. Running services, if any, were not changed.';
         if(!next){
           for(const input of Object.values(this.serviceInputs))input.set_value('');
-          this.serviceFlags={approvals:false,terminalView:false,activityEvents:false};
+          this.serviceFlags={approvals:false,terminalView:false,activityEvents:false,externalBridge:false};
         }
       }catch(_){this.serviceError='Setup save not confirmed. Reload Services before retrying.';this.serviceLoaded=false;}
       this.serviceBusy=false;c.notify();
@@ -655,7 +679,7 @@ export default class EngineeringOps extends View {
     const panel=v_flex().id('ops-services-panel').flex_1().min_h(0).gap(8).overflow_y_scrollbar();
     const paragraph=s=>text(s,t.muted,11).whitespace_normal();
     const row=()=>h_flex().gap(6).items_center().flex_wrap();
-    const section=(title,sideBySide=false)=>{const card=v_flex().gap(7).p(10).bg(t.surface).border(1).border_color(t.border).rounded(6)
+    const section=(title,sideBySide=false)=>{const card=v_flex().gap(7).p(10).bg(t.surface).border(1).border_color(panelBorder(t)).rounded(6)
       .min_w(0).child(text(title,t.foreground,14).font_semibold());
       return sideBySide?card.flex_1():card.flex_none().w_full();};
     const header=row().child(text('Services',t.foreground,16).font_semibold()).child(div().flex_1())
@@ -670,7 +694,7 @@ export default class EngineeringOps extends View {
     const bridge=bridgeHealth(this.bridgeEvidence);
     cards.push({label:bridge.source,status:bridge.label,detail:bridge.detail,tone:bridge.tone});
     cards.push({label:'Agent reports',status:String(list.length),detail:'Retained spaces are listed in Spaces',tone:'backlog'});
-    const statusCard=(card,i)=>v_flex().id('services-status-'+i).gap(4).p(8).border(1).border_color(t.border).rounded(6).bg(t.surface).flex_1().min_w(0)
+    const statusCard=(card,i)=>v_flex().id('services-status-'+i).gap(4).p(8).border(1).border_color(panelBorder(t)).rounded(6).bg(t.surface).flex_1().min_w(0)
       .child(row().child(text(card.label,t.foreground,12).flex_none()).child(div().flex_1()).child(badge(card.status,tone(card.tone,dark))))
       .child(paragraph(card.detail));
     const statusCols=this.width>=1050?4:this.width>=620?2:1;
@@ -686,8 +710,9 @@ export default class EngineeringOps extends View {
       const sideBySide=this.width>=1250&&!this.serviceReview&&!this.serviceReboot;
       const controls=section('Service controls',sideBySide).id('services-controls')
         .child(paragraph('Start and stop apply to one owned foreground console. Keys are entered at hidden prompts, not saved.'))
+        .children(p.externalBridge?[paragraph('Android bridge is independently managed. This console observes it but never starts or stops it. Its Windows sign-in task, if installed, is managed separately.')]:[])
         .children(p.bridgeRepo?[paragraph('Check bridge evidence records one local observation for Health using the configured desktop checkout. It does not verify your phone or change running services.')]:[])
-        .child(row().children([['start','Start all configured services'],['stop','Stop all owned services'],['status','Check service status']].map(([action,label])=>button('services-review-'+action,label,this.serviceReview?.action===action&&!this.serviceReview?.diagnosticId,t,(_,c)=>this.reviewServiceAction(action,c))))
+        .child(row().children([['start',p.externalBridge?'Start provider workers':'Start all configured services'],['stop','Stop all owned services'],['status','Check service status']].map(([action,label])=>button('services-review-'+action,label,this.serviceReview?.action===action&&!this.serviceReview?.diagnosticId,t,(_,c)=>this.reviewServiceAction(action,c))))
           .children(p.bridgeRepo?[button('services-review-bridge','Check bridge evidence',Boolean(this.serviceReview?.diagnosticId),t,(_,c)=>this.reviewServiceAction('status',c,true))]:[])
           .child(div().flex_1()).child(button('services-reboot','Prepare for reboot',this.serviceReboot,t,(_,c)=>{this.serviceReboot=!this.serviceReboot;this.serviceReview=null;c.notify();})));
       if(this.serviceReview){
@@ -709,12 +734,12 @@ export default class EngineeringOps extends View {
         .child(paragraph(label)).child(text(value,t.foreground,12).whitespace_normal());
       const features=[['Approvals',p.approvals],['Terminal previews',p.terminalView],['Activity events',p.activityEvents]]
         .filter(([,enabled])=>enabled).map(([label])=>label).join(', ');
-      const savedCard=v_flex().id('services-saved-setup').gap(7).p(10).bg(t.surface).border(1).border_color(t.border).rounded(6).min_w(0)
+      const savedCard=v_flex().id('services-saved-setup').gap(7).p(10).bg(t.surface).border(1).border_color(panelBorder(t)).rounded(6).min_w(0)
         .child(row().child(text('Saved service setup',t.foreground,14).font_semibold()).child(badge('Saved locally',tone('done',dark))).child(div().flex_1())
           .child(button('services-edit','Edit setup',false,t,(_,c)=>{if(editable){this.serviceEditing=true;this.serviceReview=null;this.serviceNote='';this.serviceReboot=false;c.notify();}})))
         .child(columns('services-saved-runtime',[saved('runtime','Runtime',p.mode==='wsl'?'Windows / WSL':'Linux'),...(p.mode==='wsl'?[saved('distro','WSL distribution',p.distro),saved('user','WSL username',p.user)]:[])]))
         .child(sideBySide?v_flex().id('services-saved-repos').gap(6).flex_none().children([saved('desktop','Desktop checkout',p.desktopRepo),saved('mobile','Mobile checkout',p.bridgeRepo||'Not configured (desktop only)')]):columns('services-saved-repos',[saved('desktop','Desktop checkout',p.desktopRepo),saved('mobile','Mobile checkout',p.bridgeRepo||'Not configured (desktop only)')]))
-        .children(p.bridgeRepo?[saved('features','Enabled mobile options',features||'None')]:[])
+        .children(p.bridgeRepo?[saved('features','Mobile startup',p.externalBridge?'Independent owner-managed bridge; options set at its startup':features||'Owned bridge (read only)')]:[])
         .child(paragraph('Saving does not start services or verify folders. Use Check service status to test the configuration.'));
       if(sideBySide)panel.child(h_flex().id('services-operational-grid').items_start().gap(8).flex_none().child(controls).child(savedCard.flex_1()));
       else panel.child(controls).child(savedCard.flex_none().w_full());
@@ -723,14 +748,16 @@ export default class EngineeringOps extends View {
         .child(paragraph('Choose where the service scripts run. These settings stay on this computer, with no keys or session IDs.'))
       if(!Object.keys(this.serviceInputs||{}).length)return panel.child(setup.child(paragraph('Native input controls are unavailable. Use the manual Help commands.')));
       const field=(key,label,description)=>v_flex().id('services-input-'+key).gap(3).min_w(0).flex_1().child(row().child(text(label,t.foreground,12).min_w(0)).child(div().flex_1()).children(['desktopRepo','bridgeRepo'].includes(key)&&typeof herdrApi.pickFolder==='function'?[button('services-browse-'+key,'Browse…',false,t,(_,c)=>this.pickServiceCheckout(key,c)).h(22)]:[]))
-        .child(h_flex().w_full().min_w(0).h(28).px(7).rounded(5).border(1).border_color(t.border).bg(t.raised)
+        .child(h_flex().w_full().min_w(0).h(28).px(7).rounded(5).border(1).border_color(fieldStyle(t).border).bg(fieldStyle(t).fill)
           .child(base.Input.new(this.serviceInputs[key]).id('services-field-'+key).flex_1().min_w(0).h(24)))
         .child(paragraph(description));
       setup.child(row().child(text('Runtime',t.muted,11)).children([['wsl','Windows / WSL'],['linux','Linux']].map(([mode,label])=>button('services-mode-'+mode,label,this.serviceMode===mode,t,(_,c)=>{if(editable){this.serviceMode=mode;c.notify();}}))))
         .children(this.serviceMode==='wsl'?[columns('services-wsl-fields',[field('distro','WSL distribution','Your installed Linux environment. In PowerShell: wsl -l -q.'),field('user','WSL username (non-root)','Linux account that ran the services before. In WSL: whoami.')])]:[])
         .child(columns('services-repo-fields',[field('desktopRepo','Desktop source folder','Reviewed repo containing scripts/services.py. In that folder: pwd.'),field('bridgeRepo','Mobile source folder (optional)','Repo containing bridge/run-supervised.sh. In that folder: pwd. Leave blank for desktop only.')]))
-        .child(row().child(text('Mobile options',t.muted,11)).children([['approvals','Approvals'],['terminalView','Terminal previews'],['activityEvents','Activity events']].map(([key,label])=>button('services-flag-'+key,label,this.serviceFlags[key],t,(_,c)=>{if(editable){this.serviceFlags[key]=!this.serviceFlags[key];c.notify();}}))))
-        .child(paragraph('Approvals lets your trusted phone respond to supported permission requests. Terminal previews show agent output and may reveal private data. Activity events sync observed changes to mobile.'))
+        .child(row().child(text('Android startup',t.muted,11)).child(button('services-external-bridge','Independent / sign-in bridge',this.serviceFlags.externalBridge,t,(_,c)=>{if(editable){this.serviceFlags.externalBridge=!this.serviceFlags.externalBridge;if(this.serviceFlags.externalBridge){this.serviceFlags.approvals=false;this.serviceFlags.terminalView=false;this.serviceFlags.activityEvents=false;}c.notify();}})))
+        .children(this.serviceFlags.externalBridge?[paragraph('Choose this only if you manage the trusted Android bridge separately, e.g. its reviewed Windows sign-in task. Saving does not install or start a task. Capabilities are selected in the separate startup procedure.')]:[
+          row().child(text('Mobile options',t.muted,11)).children([['approvals','Approvals'],['terminalView','Terminal previews'],['activityEvents','Activity events']].map(([key,label])=>button('services-flag-'+key,label,this.serviceFlags[key],t,(_,c)=>{if(editable){this.serviceFlags[key]=!this.serviceFlags[key];c.notify();}}))),
+          paragraph('Approvals lets your trusted phone respond to supported permission requests. Terminal previews show agent output and may reveal private data. Activity events sync observed changes to mobile.')])
         .child(row().child(div().flex_1()).children(p?[button('services-cancel-edit','Cancel',false,t,(_,c)=>this.openServices(c)),button('services-forget','Forget setup',false,t,(_,c)=>this.saveServiceSetup(c,true))]:[])
           .child(button('services-save','Save setup',true,t,(_,c)=>this.saveServiceSetup(c))));
       panel.child(setup);
@@ -803,7 +830,7 @@ export default class EngineeringOps extends View {
           if(await readTextFile(path)!==payload) throw new Error('Save not confirmed');
           this.timeline.reset();this.historyScope=null;this.historyDays=0;this.historyReady=false;this.historySavedCount=0;this.timeline.limit=80;this.configRaw=payload;this.config=next;this.setupPrevious=next;this.draftGithub=undefined;
           this.snapshot=null;this.githubSnapshot=null;this.worker=null;this.githubWorker=null;this.pending=null;
-          this.project='All';this.prTicket=null;this.prNumber=null;this.prFilter='all';
+          this.project='All';this.prTicket=null;this.prNumber=null;this.prFilter='all';this.prQuery='';this.prSearchInput?.set_value('');this.labelFilters=[];this.labelMatchAll=false;this.labelPickerOpen=false;
           this.integrationNote='Preferences saved. Refresh the portable snapshot to load these projects.';
         }catch(_){this.integrationError='Preferences not confirmed. Reopen Integrations and check the selection.';}
         this.setupSaving=false;cx.notify();
@@ -834,7 +861,7 @@ export default class EngineeringOps extends View {
     const card=(id,title,tag,tagTone)=>{
       const panel=v_flex().id(id);
       return (wide?panel.flex_1():panel.w_full().flex_none()).min_w(0).gap(7).p(10).rounded(7)
-        .border(1).border_color(t.border).bg(t.surface)
+        .border(1).border_color(panelBorder(t)).bg(t.surface)
         .child(h_flex().gap(5).items_center().flex_none()
           .child(div().text_size(14).font_semibold().text_color(t.foreground).child(title)).child(div().flex_1())
           .child(badge(tag,tone(tagTone,dark))));
@@ -842,8 +869,8 @@ export default class EngineeringOps extends View {
     // Preserve long catalog labels without allowing a single choice to widen
     // the panel. Two choices share a row only when the board has enough width.
     const choice=(id,label,chosen,multiple,onClick)=>h_flex().id(id).min_w(0).gap(6).items_center().p(5).rounded(5).border(1)
-      .border_color(chosen?selected.ink:t.border).bg(chosen?selected.wash:t.chrome).cursor_pointer()
-      .hover(s=>s.bg(chosen?selected.fill:t.raised)).on_click(onClick)
+      .border_color(t.opsLight===true?controlStyle(t,chosen).border:chosen?selected.ink:t.border).bg(t.opsLight===true?controlStyle(t,chosen).fill:chosen?selected.wash:t.chrome).cursor_pointer()
+      .hover(s=>s.bg(t.opsLight===true?controlStyle(t,chosen).hover:chosen?selected.fill:t.raised)).on_click(onClick)
       .child(text(multiple?(chosen?'☑':'☐'):(chosen?'●':'○'),chosen?selected.ink:t.muted,12).flex_none())
       .child(text(label,chosen?t.foreground:t.muted,11).flex_1().min_w(0).whitespace_normal());
     const choices=(id,items,twoColumns)=>{
@@ -916,7 +943,7 @@ export default class EngineeringOps extends View {
     return section.child(footer.child(actions));
   }
   showPRs(ticket,cx,number=null){
-    this.mode='prs';this.prTicket=ticket;this.prNumber=number;this.prFilter='all';cx.notify();
+    this.mode='prs';this.prTicket=ticket;this.prNumber=number;this.prFilter='all';this.prQuery='';this.prSearchInput?.set_value('');cx.notify();
   }
   // Use the native layout action; never edit saved layout files or hide the
   // agent switcher. The existing divider remains draggable.
@@ -945,7 +972,7 @@ export default class EngineeringOps extends View {
   }
   prPanel(t,dark,stale){
     if(!this.config?.github)return v_flex().flex_1().p(8).child(text('No GitHub repository configured. Choose one in Integrations.',t.muted,12));
-    const all=visiblePRs(this.githubSnapshot,this.project).filter(p=>(!this.prTicket||p.ticketKey===this.prTicket)&&(!this.prNumber||p.number===this.prNumber));
+    const all=searchPRs(visiblePRs(this.githubSnapshot,this.project).filter(p=>(!this.prTicket||p.ticketKey===this.prTicket)&&(!this.prNumber||p.number===this.prNumber)),this.prQuery);
     const counts=prCounts(all,stale);
     const prs=filterPRs(all,this.prFilter,stale);
     const matched=new Set((this.snapshot?.source==='linear'?this.snapshot.issues:[]).filter(i=>i.project===this.githubSnapshot?.project).map(i=>i.identifier));
@@ -956,6 +983,10 @@ export default class EngineeringOps extends View {
     let panel=v_flex().flex_1().min_h(0).gap(5)
       .child(toolbarRow('ops-pr-meta',h_flex().gap(7).items_center().child(text(this.config.github.repository,t.foreground,11).flex_none()).child(text('Last 7d + open',t.muted,10).flex_none())
         .child(div().flex_1()).children(this.prTicket||this.prNumber?[button('all-prs',`Clear ${this.prTicket||'#'+this.prNumber}`,false,t,(_,cx)=>{this.prTicket=null;this.prNumber=null;this.prFilter='all';cx.notify();})]:[])))
+      .children(this.prSearchInput?[toolbarRow('ops-pr-search',h_flex().gap(6).items_center()
+        .child(h_flex().w(280).h(28).px(6).items_center().rounded(5).border(1).border_color(fieldStyle(t,t.opsLight===true&&Boolean(this.prQuery)).border).bg(fieldStyle(t).fill)
+          .child(base.Input.new(this.prSearchInput).id('ops-pr-search-input').w(270).h(26)))
+        .children(this.prQuery?[button('ops-pr-search-clear','Clear search',false,t,(_,cx)=>{this.prSearchInput.set_value('');this.prQuery='';cx.notify();})]:[]))]:[])
       .child(toolbarRow('ops-pr-filters',h_flex().items_center().gap(4).children(PR_FILTERS.map(f=>button(`pr-filter-${f.key}`,counts[f.key]===null?f.label:`${f.label} (${counts[f.key]})`,this.prFilter===f.key,t,(_,cx)=>{this.prFilter=f.key;cx.notify();})))))
       .child(text(stale?'Cached or unavailable data. Verify in GitHub.':'CI reflects reported head-commit checks, not merge approval.',t.muted,10).flex_none());
     if(wide) panel=panel.child(h_flex().px(8).h(20).items_center().gap(8).flex_none()
@@ -1021,7 +1052,7 @@ export default class EngineeringOps extends View {
   }
   attentionDetail(detail,t,dark,cx){
     const c=agentTone(detail.status,dark), issue=detail.issue;
-    const card=v_flex().id('ops-attention-detail').w_full().min_w(0).flex_none().gap(7).p(12).rounded(7).bg(t.surface).border(1).border_color(t.border)
+    const card=v_flex().id('ops-attention-detail').w_full().min_w(0).flex_none().gap(7).p(12).rounded(7).bg(t.surface).border(1).border_color(panelBorder(t))
       .child(h_flex().items_center().gap(7).child(dot(c.ink)).child(text(detail.name,t.foreground,16).whitespace_normal()).child(div().flex_1()).child(badge(detail.status,c)))
       .child(text(detail.program,t.muted,11))
       .children([detail.signal,detail.decision].filter(Boolean).map(signal=>v_flex().gap(3)
@@ -1064,10 +1095,14 @@ export default class EngineeringOps extends View {
     const decisions=aList.filter(a=>names.get(a.address)?.decision).length;
     const needsCoverage=laneFor(i)==='working'||laneFor(i)==='review';
     const meta=[this.project==='All'?i.project:null,aList.length||needsCoverage?status:null].filter(Boolean).join(' · ');
-    let card=v_flex().id(`issue-${i.identifier}`).w_full().min_w(0).gap(3).p(5).rounded(6).border(1).border_color(state==='blocked'?c.ink:decisions?tone('review',dark).ink:t.border).bg(t.surface).flex_none()
+    let card=v_flex().id(`issue-${i.identifier}`).w_full().min_w(0).gap(3).p(5).rounded(6).border(1).border_color(state==='blocked'?c.ink:decisions?tone('review',dark).ink:panelBorder(t)).bg(t.surface).flex_none()
       .child(h_flex().gap(6).items_center().child(this.ticketLink(i.identifier,`linear-link-${i.identifier}`,t)).child(div().flex_1()).child(badge(priorityLabel[i.priority]||'No priority',tone(priorityTone[i.priority],dark))))
       .child(div().text_size(12).font_semibold().text_color(t.foreground).w_full().min_w(0).whitespace_normal().child(i.title))
       .children(meta?[h_flex().gap(4).items_center().min_w(0).children(aList.length||needsCoverage?[dot(aList.length?c.ink:t.idle)]:[]).child(text(meta,aList.length?c.ink:t.muted,10).truncate())]:[]);
+    const labels=issueLabels(i);
+    if(labels.length)card=card.child(h_flex().gap(4).flex_wrap().min_w(0)
+      .children(labels.map(l=>div().px(5).py(2).rounded(4).bg(t.raised).max_w(200).child(text(l.name,t.foreground,10).whitespace_normal()))));
+    if(i.labelsComplete===false)card=card.child(text('Label data incomplete',t.muted,10));
     if(i.statusType==='completed'&&aList.some(a=>isActiveAgent(names.get(a.address))))card=card.child(badge('Agent active on completed ticket',tone('review',dark)));
     const approvals=aList.filter(a=>names.get(a.address)?.needsYou?.approval).length;
     if(approvals||decisions) card=card.child(h_flex().items_center().gap(4).flex_wrap()
@@ -1120,7 +1155,7 @@ export default class EngineeringOps extends View {
         .child(h_flex().items_center().gap(5).children(active?[dot(c.ink)]:[])
           .child(text(value===null?health:String(value),value===null?t.muted:active?c.ink:t.foreground,value===null?11:20).font_semibold().whitespace_normal()))
         .child(text(label,t.muted,11).whitespace_normal());};
-    const card=(title,children)=>v_flex().min_w(0).gap(6).p(8).rounded(6).border(1).border_color(t.border).bg(t.surface)
+    const card=(title,children)=>v_flex().min_w(0).gap(6).p(8).rounded(6).border(1).border_color(panelBorder(t)).bg(t.surface)
       .child(text(title,t.foreground,14).font_semibold().whitespace_normal()).children(children);
     const tiles=(items,columns=normalColumns)=>{
       // Explicit rows: paired tiles stretch together, and a lone tile takes
@@ -1131,7 +1166,7 @@ export default class EngineeringOps extends View {
       return v_flex().w_full().gap(6).children(rows);
     };
     const label=s=>text(s,t.muted,11).font_semibold().whitespace_normal();
-    const line=()=>div().w_full().h(1).bg(t.border).flex_none();
+    const line=()=>div().w_full().h(1).bg(panelBorder(t)).flex_none();
     const flow=(lanes,health,i,panelWidth)=>{
       const names={backlog:'Backlog',queue:'Queue',working:'In progress',review:'In review'};
       const max=Math.max(1,...lanes.map(l=>l.count??0));
@@ -1214,6 +1249,88 @@ export default class EngineeringOps extends View {
     this.helpSearchInput?.set_value('');
     cx.notify();
   }
+  prefsPath(){return `${appHome()}/data/engineering-ops/${VIEW_PREFS_FILE}`;}
+  async loadViewPrefs(cx){
+    if(checking()||this.prefsBusy)return;
+    this.prefsBusy=true;
+    try{this.viewPrefs=readViewPrefs(await readTextFile(this.prefsPath()),this.config);}
+    catch(_){this.prefsNotice='Preferences could not be read.';}
+    finally{this.prefsBusy=false;cx.notify();}
+  }
+  async changeViewPrefs(action,index,cx){
+    if(checking()||this.prefsBusy||!this.config)return;
+    const config=this.config,rawConfig=this.activeRaw;
+    this.prefsBusy=true;this.prefsNotice='';
+    try{
+      const path=this.prefsPath(),raw=await readTextFile(path),prefs=readViewPrefs(raw,config);
+      const current=()=>config&&sameScope(config,this.config)&&this.activeRaw===rawConfig;
+      if(action==='apply'){
+        const v=prefs.slots[index];
+        if(!current()||!v||await readTextFile(`${appHome()}/data/engineering-ops/integration-config.json`)!==rawConfig||!current())throw new Error('Unavailable');
+        const choices=labelOptions((this.snapshot?.issues||[]).filter(i=>v.project==='All'||i.project===v.project));
+        if(v.labels.some(id=>id.startsWith('label:')&&!choices.some(c=>c.id===id)))throw new Error('Unavailable label');
+        this.project=v.project;this.labelFilters=v.labels;this.labelMatchAll=v.matchAll;
+        this.prFilter=v.prFilter;this.lane=v.lane;this.showReview=v.showReview;this.showBacklog=v.showBacklog;
+        this.prTicket=null;this.prNumber=null;this.prQuery='';this.prSearchInput?.set_value('');this.clearSearch(cx);
+        this.labelPickerOpen=false;this.mode='board';this.prefsNotice='Saved view applied.';
+      }else{
+        if(['github','linearReview'].includes(action))prefs.attention[action]=!prefs.attention[action];
+        else{
+          if(!current())throw new Error('Scope changed');
+          if(action==='save'){
+            const v=viewPreset({project:this.project,labels:this.labelFilters,matchAll:this.labelMatchAll,prFilter:this.prFilter,lane:this.lane,showReview:this.showReview,showBacklog:this.showBacklog},config);
+            if(!v)throw new Error('Invalid filter');
+            prefs.slots[index]=v;
+          }else if(action==='clear')prefs.slots[index]=null;else throw new Error('Invalid action');
+        }
+        if(config&&!current())throw new Error('Scope changed');
+        if(config&&await readTextFile(`${appHome()}/data/engineering-ops/integration-config.json`)!==rawConfig)throw new Error('Scope changed');
+        const payload=JSON.stringify({version:1,scope:config,slots:prefs.slots,attention:prefs.attention});
+        await writeTextFile(path,payload,raw);
+        if(await readTextFile(path)!==payload)throw new Error('Not confirmed');
+        this.prefsNotice='Preferences saved on this device.';
+      }
+      this.viewPrefs=prefs;
+    }catch(_){this.prefsNotice='Could not apply or save. Check scope, labels and local file access. No filters changed unless confirmed.';}
+    finally{this.prefsBusy=false;cx.notify();}
+  }
+  prefsPanel(t){
+    const p=this.viewPrefs;
+    const panel=v_flex().id('ops-preferences').flex_1().min_h(0).overflow_y_scrollbar().gap(9).p(8)
+      .child(text('Saved views',t.foreground,16).font_semibold())
+      .child(text('Save three reusable project, label, lane and PR filter combinations locally. Search text is not saved. Apply restores Board and PR filters; scope changes invalidate saved views.',t.muted,12).whitespace_normal())
+      .child(text(this.prefsNotice|| (this.prefsBusy?'Reading preferences…':!this.config?'Configure integrations before changing preferences.':'Keep a favorite view in each slot.'),t.muted,11).whitespace_normal());
+    p.slots.forEach((v,i)=>panel.child(h_flex().gap(7).items_center().flex_wrap().p(8).rounded(5).border(1).border_color(panelBorder(t))
+      .child(text('View '+(i+1),t.foreground,13).font_semibold())
+      .child(text(v?v.project+' · '+v.labels.length+' labels · PR '+v.prFilter:'Empty',t.muted,11).flex_1())
+      .children(this.config&&!this.prefsBusy?[button('ops-view-save-'+i,v?'Replace':'Save current',false,t,(_,c)=>this.changeViewPrefs('save',i,c)),
+        ...(v?[button('ops-view-apply-'+i,'Apply',false,t,(_,c)=>this.changeViewPrefs('apply',i,c)),button('ops-view-clear-'+i,'Clear',false,t,(_,c)=>this.changeViewPrefs('clear',i,c))]:[])]:[])));
+    panel.child(text('Notification preferences',t.foreground,16).font_semibold())
+      .child(text('Controls optional Engineering Ops Attention items only. Native Herdr notifications and all agent requests remain unchanged.',t.muted,12).whitespace_normal());
+    for(const [key,label] of [['github','GitHub PR and CI alerts'],['linearReview','Linear review reminders']])
+      panel.child(h_flex().items_center().gap(8).child(text(label,t.foreground,12).flex_1())
+         .children(this.prefsBusy||!this.config?[]:[button('ops-attention-pref-'+key,p.attention[key]?'Shown':'Muted',p.attention[key],t,(_,c)=>this.changeViewPrefs(key,0,c))]));
+    return panel;
+  }
+  workspacePanel(t,dark,roster,linearCurrent,githubCurrent){
+    let d=null;
+    try{d=workspaceDashboard(roster,herdrApi.spaces?.(),herdrApi.machines?.(),linearCurrent,githubCurrent,this.githubSnapshot?.prs||[],this.snapshot?.issues||[]);}catch(_){}
+    const panel=v_flex().id('ops-workspaces').flex_1().min_h(0).overflow_y_scrollbar().gap(7).p(8)
+      .child(text('Workspace dashboard',t.foreground,16).font_semibold())
+      .child(text('Native spaces and reported agents. Linked tickets and PRs refer only to explicit current assignments in the configured provider scope, not inferred project ownership.',t.muted,12).whitespace_normal());
+    if(!d)return panel.child(text('Workspace inventory unavailable. Check Herdr Core.',t.muted,12));
+    if(d.partial)panel.child(text('Some machine layouts are unavailable; counts may be incomplete.',t.blocked,11));
+    for(const [i,g] of d.rows.entries()){
+      const metric=(n,label)=>badge((n===null?'Unknown':n)+' '+label,tone('backlog',dark));
+      const card=v_flex().id('ops-workspace-card-'+i).w_full().gap(6).p(9).rounded(6).border(1).border_color(panelBorder(t)).bg(t.raised)
+        .child(text(g.label,t.foreground,14).font_semibold().whitespace_normal())
+        .child(h_flex().gap(6).flex_wrap().child(metric(g.current?g.agents.length:null,'agents')).child(metric(g.working,'working')).child(metric(g.attention,'need you')).child(metric(g.linked,'linked tickets')).child(metric(g.openPRs,'open linked PRs')));
+      for(const a of g.agents)card.child(h_flex().gap(6).flex_wrap().child(text(a.displayName,t.foreground,12)).child(badge(a.status||'Unknown',agentTone(a.status,dark))).children(g.current&&linearCurrent&&a.ticket?[text(a.ticket,t.muted,11)]:[]));
+      panel.child(card);
+    }
+    if(!d.rows.length)panel.child(text('No workspaces reported.',t.muted,12));
+    return panel;
+  }
   helpPanel(t){
     // Topics and passages are static, offline and deliberately separate from
     // the operational board's search, provider config and current snapshots.
@@ -1228,7 +1345,14 @@ export default class EngineeringOps extends View {
       ]},
       // Curated user-facing milestones, newest first. Group related maintenance
       // revisions; keep detailed implementation notes in the repository changelog.
+      {key:'feedback',label:'Feedback',title:'Send feedback',intro:'Report a bug, suggest an idea or join the public community.',sections:[
+        {title:'Public GitHub feedback',parts:['These links open public GitHub pages. Nothing from your workspace is attached. Review text and screenshots before submitting; exclude private ticket data, terminal contents, paths, keys and credentials. Mention Engineering Ops '+APP_VERSION+' and a fictional reproduction if possible.'],feedback:true}
+      ]},
       {key:'changelog',label:'Changelog',title:'What is new',intro:'Highlights by release: features, workflow changes and system improvements.',sections:[
+        {title:'v0.4.6: Workspace dashboards and preferences',parts:['View reported agents and their scoped ticket links by native workspace. Save three local Board and PR filter presets. Configure optional Attention reminders and submit sanitized feedback through public GitHub.']},
+        {title:'v0.4.5: Workspace agents',parts:['Group the agent rail by workspace or attention and filter by workspace. Use native Herdr to manage terminal locations.']},
+        {title:'v0.4.4: Ticket and PR filters',parts:['Linear labels appear on ticket cards. Open Labels to search and select several labels. Choose Match any or Match all, then Apply. Clear labels to return to the whole board. PR search and status filters use cached scoped provider metadata. Unknown label data is separate from tickets with no labels.','Light mode uses neutral surfaces, clearer selected controls and consistent status colors across the board, reports, setup and agent rail. Dark mode and terminal colors remain unchanged.']},
+        {title:'v0.4.3: Independent bridge startup',parts:['Services can observe a separately managed Android bridge without starting or stopping it. The optional owner-installed Windows sign-in task restores the trusted bridge after login. Provider workers still require their hidden credential prompts.','The desktop title includes the same Engineering Ops mark as the Android companion.'],topic:'recovery',linkLabel:'Startup and recovery guide'},
         {title:'v0.4.2: Service recovery',parts:['Provider workers and the Android bridge supervisor recover independently after an unexpected exit, with bounded retry delays. The optional dedicated tmux service console continues running when the SSH client detaches or Herdr closes.','The Android companion has clearer connection diagnostics and automatic trusted-device reconnection. After a host reboot, explicitly start services again.'],topic:'recovery',linkLabel:'Startup and recovery guide'},
         {title:'v0.4.1: Structured agent reports',parts:['Agents can opt in to report decisions, progress and handoffs for their current scoped ticket. Review reports in the desktop Reports view and Android companion. Reports are read-only agent assertions, separate from verified checks or approval requests.']},
         {title:'v0.4.0: Guided setup',parts:['Find first-time setup instructions in Help, configure reviewed service folders and optional bridge settings in Services, and prepare review-only Codex and Claude Code project-local reporting hooks.'],topic:'setup',linkLabel:'Setup guide'},
@@ -1275,6 +1399,7 @@ export default class EngineeringOps extends View {
           'Do not use the most recent session as a substitute for a verified ID. Resume restores context, not assurance that the previous task is still correct or complete.']},
         {title:'Configure Services',action:'services',parts:['In Services, select Windows / WSL if your worker scripts run in WSL, or Linux if the app and scripts run on native Linux. The WSL distribution is the installed Linux environment; use the existing non-root Linux username that owns your workers.',cmd('Find installed WSL distributions (PowerShell)','wsl -l -q'),cmd('Find your Linux username (WSL)','whoami'),'Desktop source folder is the reviewed repository containing scripts/services.py, not the Windows Herdr app installation. Mobile source folder is the optional repository containing bridge/run-supervised.sh. Leave it blank for desktop-only use.',cmd('Find the absolute path from inside each checkout (WSL/Linux)','pwd'),'Browse can select a folder in the chosen WSL distribution or a standard mounted Windows drive on supported runtimes. Enable only the mobile options you use: approvals for permission requests, terminal previews for agent output (which may contain private data), and activity events for observed changes. Save setup stores paths and options on this computer only. The saved configuration remains visible beside or below the service controls; select Edit setup to change it. Saving starts no services and does not verify that the folders exist. Use Check service status to test the configuration. Starting services selects a separate service Space for the prompts. Click any agent in the Agents rail to return to its terminal; the service console keeps running in its own Space. Do not close that Space while services are running. Do not share screenshots of your actual setup.']},
         {title:'Start and stop services together',action:'services',parts:['Open Services, configure the local reviewed desktop checkout, then review and open a visible service terminal. Use the existing source folder containing scripts/services.py (not the app installation folder); run pwd in the checkout or use Browse on supported runtimes. No commands run on opening Help. From a reviewed desktop checkout, start the visible service console after confirming no previous workers are running or scheduled to start. Enter separate read-only keys at the hidden prompts. Keep the console open. Desktop-only use needs no mobile repository, bridge, SSH or pairing.',cmd('Check Linear and GitHub status','python3 scripts/services.py --home /path/to/app-home status'),cmd('Start both configured providers','python3 scripts/services.py --home /path/to/app-home start'),'For an existing manually operated trusted bridge in WSL, the service console can also own its supervisor. Use the original reviewed mobile checkout and only the bridge features you previously enabled.',cmd('Both providers and existing Windows/WSL bridge (optional features shown)','python3 scripts/services.py --home /mnt/c/Users/YOUR_WINDOWS_USER/.config/herdr-app --bridge-repo /path/to/mobile-checkout --bridge-windows-core --bridge-approvals --bridge-terminal-view --bridge-activity-events start'),'Before stopping, resolve pending requests in the real agent terminals. Press Ctrl+C in the service console, or use the stop command below in a second visible WSL terminal with the same app home and original Linux user. Confirm STOP and wait for the shutdown result. The stop command needs no bridge options or credentials.',cmd('Stop the matching foreground console (WSL/Linux)','python3 scripts/services.py --home /path/to/app-home stop'),'If stop is unconfirmed, inspect the original console before closing or rebooting. Windows-native or older consoles use Ctrl+C. Confirm providers are stopped, any owned bridge is offline and agent terminals are preserved.']},
+        {title:'Optional Android startup at Windows sign-in',parts:['The reviewed mobile checkout includes an optional limited, per-user sign-in task. Set Services to Independent / sign-in bridge and follow the mobile trusted-connection guide before installing it. Do not run the combined bridge and the task together. Provider workers still need the visible console and hidden API key prompts. The task does not start agents, Herdr, SSH or the phone forward. Never bypass endpoint protection.']},
         {title:'Keep services running in a dedicated tmux session (optional)',parts:['On an existing non-root WSL/Linux account with tmux installed, open the combined service console in a dedicated session. Keep the same reviewed checkout and enabled bridge options; never start a second console while one is running.',cmd('Start a dedicated desktop-only service session','python3 scripts/services.py --home /path/to/app-home --tmux start'),'For an optional existing trusted Android bridge, include your normal bridge flags in the same command. Confirm START and enter keys at the hidden prompts. Detach with Ctrl+B, then D. The session continues independently of the SSH client and desktop UI.',cmd('List existing tmux sessions','tmux ls'),'Reattach to the dedicated session if needed. A terminated tmux server or computer reboot requires an owner start and credentials again. Use the matching stop command when intentionally shutting down. The Android SSH forward must remain active.']},
         {title:'Restart the desktop only',parts:['The installed Herdr guide documents app.restart for saving layout documents and restarting the desktop while keeping terminals running. Use the native command palette if supported, after checking agent state. This does not restart the operating system.']}
       ]},
@@ -1312,11 +1437,17 @@ export default class EngineeringOps extends View {
         .child(text(p.label,t.muted,11).font_semibold().whitespace_normal().flex_1().min_w(0))
         .child(button(id+'-copy',this.helpCopy?.id===id?this.helpCopy.message:'Copy',false,t,(_,c)=>this.copyHelpCommand(id,p.command,c)).h(24)))
       .child(div().w_full().min_w(0).p(8).rounded(5).bg(t.raised).text_size(12).text_color(t.foreground).whitespace_normal().child(p.command));
-    const line=()=>div().w_full().h(1).bg(t.border).flex_none();
+    const line=()=>div().w_full().h(1).bg(panelBorder(t)).flex_none();
     const section=(part,prefix)=>v_flex().id(prefix).w_full().min_w(0).gap(7).flex_none()
       .child(text(part.title,t.foreground,14).font_semibold().whitespace_normal())
       .children(part.parts.map((p,i)=>typeof p==='string'?paragraph(p):command(p,prefix+'-command-'+i)))
-      .children(part.topic?[h_flex().child(button(prefix+'-open',part.linkLabel,false,t,(_,c)=>this.selectHelpTopic(part.topic,c)))]:part.action==='integrations'?[h_flex().child(button(prefix+'-open','Open integrations',false,t,(_,c)=>this.openIntegrations(c)))]
+      .children(part.feedback?[
+        ...[['Report a bug','https://github.com/solveitag/herdr-ops-desktop/issues/new?template=bug_report.md'],['Suggest an idea','https://github.com/solveitag/herdr-ops-desktop/issues/new?template=feature_request.md'],['Community discussions','https://github.com/solveitag/herdr-ops-desktop/discussions']].map(([label,url],i)=>{
+          const Link=base.Link||kit.Link;
+          if(Link?.new){const link=Link.new(prefix+'-feedback-'+i);if(typeof link.href==='function')return link.href(url).text_size(12).child(label+' ↗');}
+          return (base.TextView||kit.TextView).markdown(prefix+'-feedback-'+i,`[${label}](${url})`).raw_html(false);
+        })
+      ]:[]).children(part.topic?[h_flex().child(button(prefix+'-open',part.linkLabel,false,t,(_,c)=>this.selectHelpTopic(part.topic,c)))]:part.action==='integrations'?[h_flex().child(button(prefix+'-open','Open integrations',false,t,(_,c)=>this.openIntegrations(c)))]
         :part.action==='services'?[h_flex().child(button(prefix+'-open','Open Services',false,t,(_,c)=>this.openServices(c)))]:part.action==='activity'?[h_flex().child(button(prefix+'-open','Open activity',false,t,(_,c)=>{this.mode='activity';c.notify();}))]:[]);
     const wide=this.width>=760;
     const nav=wide?v_flex().id('help-topic-menu').w(180).h_full().min_h(0).gap(5).overflow_y_scrollbar().flex_none()
@@ -1325,7 +1456,7 @@ export default class EngineeringOps extends View {
       const item=button('help-topic-'+entry.key,entry.label,!query&&topic.key===entry.key,t,(_,c)=>this.selectHelpTopic(entry.key,c)).h(32);
       nav.child(wide?item.w_full():item);
     }
-    const search=h_flex().id('help-search-box').h(32).gap(6).items_center().px(7).rounded(5).border(1).border_color(t.border).bg(t.raised).min_w(0);
+    const search=h_flex().id('help-search-box').h(32).gap(6).items_center().px(7).rounded(5).border(1).border_color(fieldStyle(t,t.opsLight===true&&Boolean(query)).border).bg(fieldStyle(t).fill).min_w(0);
     if(this.helpSearchInput)search.child(base.Input.new(this.helpSearchInput).id('help-search-input').flex_1().min_w(0).h(26))
       .children(query?[button('help-clear-search','Clear',false,t,(_,c)=>this.selectHelpTopic(topic.key,c))]:[]);
     const header=h_flex().id('help-header').w_full().items_center().flex_wrap().gap(8).flex_none()
@@ -1357,14 +1488,14 @@ export default class EngineeringOps extends View {
         for(const [groupNo,group] of groups.entries()){
           const count=Math.min(cols,group.length);
           for(let i=0;i<group.length;i+=count){
-            const cards=group.slice(i,i+count).map(part=>v_flex().id('help-setup-card-'+index).flex_1().min_w(0).p(10).rounded(6).border(1).border_color(t.border).bg(t.raised).child(section(part,'help-section-setup-'+index++)));
+            const cards=group.slice(i,i+count).map(part=>v_flex().id('help-setup-card-'+index).flex_1().min_w(0).p(10).rounded(6).border(1).border_color(panelBorder(t)).bg(t.raised).child(section(part,'help-section-setup-'+index++)));
             article.child(h_flex().id('help-setup-row-'+groupNo+'-'+i).gap(8).items_stretch().flex_none().children(cards));
           }
         }
       }else topic.sections.forEach((part,i)=>{if(i)article.child(line());article.child(section(part,'help-section-'+topic.key+'-'+i));});
     }
     const scroll=v_flex().id('help-scroll-'+(query?'results':topic.key)).flex_1().min_h(0).min_w(0).overflow_y_scrollbar()
-      .bg(t.surface).rounded(6).border(1).border_color(t.border).child(article);
+      .bg(t.surface).rounded(6).border(1).border_color(panelBorder(t)).child(article);
     const pane=v_flex().id('ops-help-panel').flex_1().min_h(0).gap(7).child(header);
     if(!wide&&this.helpSearchInput)pane.child(search.w_full().flex_none());
     if(wide)pane.child(h_flex().id('help-columns').w_full().items_stretch().gap(8).flex_1().min_h(0).child(nav).child(scroll));
@@ -1384,7 +1515,7 @@ export default class EngineeringOps extends View {
     if(!selected.length)cards.child(text(current?'No current reports for this selection. Enable reporting in a fresh agent session.':'Current Linear evidence is unavailable. Reports are hidden.',t.muted,12).whitespace_normal());
     selected.slice(0,150).forEach((r,i)=>{
       const p=r.data,kind=r.kind;
-      const card=v_flex().id('structured-card-'+i).w_full().min_w(0).flex_none().gap(6).p(10).rounded(6).border(1).border_color(t.border).bg(t.surface)
+      const card=v_flex().id('structured-card-'+i).w_full().min_w(0).flex_none().gap(6).p(10).rounded(6).border(1).border_color(panelBorder(t)).bg(t.surface)
         .child(h_flex().gap(7).items_center().flex_wrap()
           .child(badge(kind==='decision'?'Decision needed':kind==='progress'?'Progress':'Handoff',tone(kind==='decision'?'review':'working',dark)))
           .child(text(names.get(r.address)?.displayName||r.address,t.foreground,12).font_semibold())
@@ -1405,10 +1536,65 @@ export default class EngineeringOps extends View {
     if(selected.length>150)cards.child(text('Showing first 150 reports. Select one report type to narrow the list.',t.muted,11));
     return panel.child(cards);
   }
+  openLabelPicker(cx){
+    this.labelDraft=[...this.labelFilters];this.labelDraftAll=this.labelMatchAll;
+    this.labelPickerOpen=true;this.labelPage=0;this.labelQuery='';this.labelSearchInput?.set_value('');cx.notify();
+  }
+  labelPickerPanel(available,t){
+    const selected=this.labelDraft;
+    const missing=selected.filter(id=>!available.some(l=>l.id===id)).map(id=>({id,name:'Unavailable label ('+id.slice(-8)+')'}));
+    const all=[...available,...missing];
+    const q=this.labelQuery.toLowerCase();
+    const shown=all.filter(l=>l.id==='all'||l.name.toLowerCase().includes(q));
+    // Keep render cost bounded; users can search any cached label or page
+    // through results in the vertical chooser, never along the board toolbar.
+    const page=boundedPage(shown,this.labelPage,60);this.labelPage=page.page;
+    const special=selected.some(id=>id==='none'||id==='unknown');
+    const choice=(l,index)=>{
+      const checked=l.id==='all'?selected.length===0:selected.includes(l.id);
+      const c=controlStyle(t,checked);
+      return h_flex().id('ops-label-choice-'+index).h(28).px(9).gap(8).items_center().min_w(0).flex_1().rounded(5).border(1)
+        .border_color(c.border).bg(c.fill).cursor_pointer().hover(s=>s.bg(c.hover))
+        .on_click((_,cx)=>{this.labelDraft=toggleLabelSelection(this.labelDraft,l.id);cx.notify();})
+        .child(text(checked?'✓':'□',checked?t.accent:t.muted,13).flex_none())
+        .child(text(l.name,checked&&t.opsLight===true?c.ink:t.foreground,11).min_w(0).truncate());
+    };
+    const list=v_flex().id('ops-label-list').w_full().min_h(0).flex_1().gap(4).overflow_y_scrollbar();
+    const columns=this.width>=800?2:1;
+    for(let i=0;i<page.items.length;i+=columns){
+      list.child(h_flex().gap(5).min_w(0).flex_none().children(page.items.slice(i,i+columns).map((l,n)=>choice(l,i+n))));
+    }
+    if(!page.items.length)list.child(text('No matching labels',t.muted,11));
+    const controls=h_flex().items_center().gap(5).flex_none().flex_wrap()
+      .child(text(selected.length?selected.length+' selected':'All labels',t.muted,11).flex_none())
+      .children(special?[]:[
+        button('ops-label-any','Match any',!this.labelDraftAll,t,(_,cx)=>{this.labelDraftAll=false;cx.notify();}),
+        button('ops-label-all','Match all',this.labelDraftAll,t,(_,cx)=>{this.labelDraftAll=true;cx.notify();})
+      ])
+      .child(button('ops-label-clear-draft','Clear',false,t,(_,cx)=>{this.labelDraft=[];cx.notify();}));
+    return v_flex().id('ops-label-picker').w_full().min_h(0).flex_1().gap(6).rounded(6).border(1).border_color(panelBorder(t)).bg(t.surface).p(7)
+      .child(h_flex().gap(6).items_center().flex_none().child(text('Filter by labels',t.foreground,13).flex_1())
+        .child(button('ops-label-cancel','Cancel',false,t,(_,cx)=>{this.labelPickerOpen=false;cx.notify();}))
+        .child(button('ops-label-apply','Apply',true,t,(_,cx)=>{this.labelFilters=[...this.labelDraft];this.labelMatchAll=this.labelDraftAll;this.labelPickerOpen=false;cx.notify();})))
+      .children(this.labelSearchInput?[h_flex().id('ops-label-search-frame').gap(5).items_center().h(30).flex_none().rounded(5).border(1).border_color(fieldStyle(t,t.opsLight===true&&Boolean(q)).border).bg(fieldStyle(t,false,t.border,t.surface).fill).px(7)
+        .child(text('Search labels',t.muted,11).flex_none())
+        .child(base.Input.new(this.labelSearchInput).id('ops-label-search').h(26).flex_1().min_w(0))
+        .children(q?[button('ops-label-search-clear','Clear search',false,t,(_,cx)=>{this.labelSearchInput.set_value('');this.labelQuery='';this.labelPage=0;cx.notify();})]:[])]:[])
+      .child(controls)
+      .children(page.pageCount>1?[h_flex().gap(5).items_center().flex_none()
+        .child(button('ops-label-prev','Previous',false,t,(_,cx)=>{this.labelPage=Math.max(0,page.page-1);cx.notify();}))
+        .child(text(`${page.page+1}/${page.pageCount}`,t.muted,10))
+        .child(button('ops-label-next','Next',false,t,(_,cx)=>{this.labelPage=Math.min(page.pageCount-1,page.page+1);cx.notify();}))]:[])
+      .child(list);
+  }
   render(cx){
+    if(this.mode!=='board')this.labelPickerOpen=false;
     const dark=settings().dark; const t=engineeringTheme(theme(),dark); const terminals=liveTerminalRecords(herdrApi); const list=includeBackgroundAgents(agents(),terminals); const paneList=panes(); const tracked=trackingState(herdrApi); const matches=matchTrackedAgents(list,tracked.state,terminals);
     const roster=trackedAgentRoster(list,this.snapshot,paneList,tracked.state,terminals);const names=new Map(roster.map(a=>[a.address,a]));
-    const query=sharedSearch(herdrApi);const scoped=filterIssues(this.snapshot,this.project);const boardIssues=searchedIssues(this.snapshot,this.project,query,roster);const gh=githubFreshness(this.githubSnapshot,this.githubWorker,this.githubError);const prs=visiblePRs(this.githubSnapshot,this.project);const sync=freshness(this.snapshot);
+    const query=sharedSearch(herdrApi);const scoped=filterIssues(this.snapshot,this.project);const labelScope=(this.snapshot?.issues||[]).filter(i=>(this.project==='All'||i.project===this.project)&&laneFor(i)!==null);const choices=labelOptions(labelScope);
+    const availableLabels=[{id:'all',name:'All labels'},{id:'none',name:'No labels'},...(labelScope.some(i=>!labelsKnown(i))?[{id:'unknown',name:'Labels unknown'}]:[]),...choices];
+    const labelFilters=this.labelFilters;const boardIssues=searchedIssues(this.snapshot,this.project,query,roster).filter(i=>matchesLabels(i,labelFilters,this.labelMatchAll));
+    const filtering=Boolean(query||labelFilters.length);const gh=githubFreshness(this.githubSnapshot,this.githubWorker,this.githubError);const prs=visiblePRs(this.githubSnapshot,this.project);const sync=freshness(this.snapshot);
     const githubInScope=Boolean(this.config?.github&&(this.project==='All'||this.project===this.config.github.project));
     const ghCounts=prCounts(prs,gh.stale||!this.githubSnapshot||!githubInScope);
     const linearCurrent=Boolean(this.snapshot)&&!sync.stale&&!this.error&&this.snapshot?.source==='linear'&&workerOnline(this.worker)&&this.worker?.phase==='idle';
@@ -1416,23 +1602,24 @@ export default class EngineeringOps extends View {
       const core=activitySamples({board:this.snapshot,linearCurrent:linearCurrent&&!this.workerStatusError,githubCurrent:false,agentList:list,roster,terminals});
       this.timeline.observe(JSON.stringify(this.config),core,new Date().toISOString(),'Core');
     }
-    const {actionable:inbox,coverage}=attentionGroups(scoped,list,matches,linearCurrent,prs,gh.stale,terminals);
+    const {actionable:allInbox,coverage}=attentionGroups(scoped,list,matches,linearCurrent,prs,gh.stale,terminals);
+    const inbox=visibleAttention(allInbox,this.viewPrefs.attention);
     const structured=structuredAgentReports(list,terminals,scoped,linearCurrent&&!this.workerStatusError);
     const reviewCount=linearCurrent?boardIssues.filter(i=>laneFor(i)==='review').length:null;
     const backlogCount=boardIssues.filter(i=>laneFor(i)==='backlog').length;
     const lanes=visibleBoardLanes({
-      showBacklog:this.showBacklog||Boolean(query&&backlogCount),
-      showReview:this.showReview||Boolean(query&&boardIssues.some(i=>laneFor(i)==='review'))
+      showBacklog:this.showBacklog||Boolean(filtering&&backlogCount),
+      showReview:this.showReview||Boolean(filtering&&boardIssues.some(i=>laneFor(i)==='review'))
     }).map(l=>query&&l.key==='done'?{...l,label:'Done · cached'}:l);
     const selectedLane=lanes.find(l=>l.key===this.lane)||lanes.find(l=>l.key==='working');
-    const activeLane=query&&!boardIssues.some(i=>laneFor(i)===selectedLane.key)?lanes.find(l=>boardIssues.some(i=>laneFor(i)===l.key))||selectedLane:selectedLane;
+    const activeLane=filtering&&!boardIssues.some(i=>laneFor(i)===selectedLane.key)?lanes.find(l=>boardIssues.some(i=>laneFor(i)===l.key))||selectedLane:selectedLane;
     const visibleKeys=this.width<1040?[activeLane.key]:lanes.map(l=>l.key);
-    const boardKey=JSON.stringify([this.config,this.project,query]);
+    const boardKey=JSON.stringify([this.config,this.project,query,labelFilters,this.labelMatchAll]);
     if(this.boardPageKey!==boardKey){this.boardPageKey=boardKey;this.lanePages.clear();}
     const pages=new Map(this.mode==='board'?lanes.map(l=>[l.key,boundedPage(boardIssues.filter(i=>laneFor(i)===l.key),this.lanePages.get(l.key),30)]):[]);
     for(const [key,page] of pages)this.lanePages.set(key,page.page);
     const relatedPRs=this.mode==='board'?indexPRsForTickets(this.snapshot,this.githubSnapshot,prs):()=>[];
-    const hiddenActive=this.mode==='board'?hiddenActiveTickets(this.snapshot,this.project,roster,visibleKeys.flatMap(k=>pages.get(k)?.items||[]),query):[];
+    const hiddenActive=this.mode==='board'?hiddenActiveTickets(this.snapshot,this.project,roster,visibleKeys.flatMap(k=>pages.get(k)?.items||[]),query).filter(row=>!labelFilters.length||row.issue&&matchesLabels(row.issue,labelFilters,this.labelMatchAll)):[];
     const toggleBacklog=button('ops-toggle-backlog',`${this.showBacklog?'Hide':'Show'} backlog (${backlogCount})`,this.showBacklog,t,(_,cx)=>{
       this.showBacklog=!this.showBacklog;
       if(this.width<1040&&this.showBacklog) this.lane='backlog';
@@ -1453,12 +1640,13 @@ export default class EngineeringOps extends View {
     // On desktop widths, use the horizontal space instead of a third header
     // row. Keep all buttons and sync indicators, with the same fixed-height
     // scroll viewports and a narrow fallback to avoid clipped controls.
-    const title=div().text_size(16).font_semibold().text_color(t.foreground).flex_none().child('Engineering Ops');
+    const title=h_flex().id('ops-brand-title').gap(6).items_center().flex_none().child(brandMark())
+      .child(div().text_size(16).font_semibold().text_color(t.foreground).flex_none().child('Engineering Ops'));
     const version=text('v'+APP_VERSION,t.muted,10).id('ops-app-version').flex_none();
     const statusChip=(h,outOfScope=false)=>{
       const color=tone(outOfScope?'backlog':h.tone,dark);
       return h_flex().id(`ops-health-${h.source.toLowerCase()}`).h(28).px(7).gap(5).items_center().flex_none().rounded(5).border(1)
-        .border_color(this.mode==='health'?t.accent:t.border).bg(t.surface).cursor_pointer().hover(s=>s.bg(t.raised))
+        .border_color(this.mode==='health'?t.accent:t.border).bg(t.surface).cursor_pointer().hover(s=>s.bg(controlStyle(t,false).hover))
         .on_click((_,cx)=>{this.mode='health';cx.notify();})
         .child(dot(color.ink)).child(text(outOfScope?'GitHub not configured':`${h.source} · ${h.label}`,color.ink,10));
     };
@@ -1470,6 +1658,7 @@ export default class EngineeringOps extends View {
       button('ops-prs',ghCounts.open===null?'PRs':`PRs (${ghCounts.open})`,this.mode==='prs',t,(_,cx)=>this.showPRs(null,cx)),
       button('ops-activity','Activity',this.mode==='activity',t,(_,cx)=>{this.mode='activity';cx.notify();}),
       button('ops-digest','Digest',this.mode==='digest',t,(_,cx)=>{this.mode='digest';cx.notify();}),
+      button('ops-workspaces-nav','Workspaces',this.mode==='workspaces',t,(_,cx)=>{this.mode='workspaces';cx.notify();}),
       button('ops-projects','Projects',this.mode==='projects',t,(_,cx)=>{this.mode='projects';cx.notify();}),
       button('ops-structured',structured.some(r=>r.kind==='decision')?'Reports ('+structured.filter(r=>r.kind==='decision').length+' decisions)':'Reports',this.mode==='structured',t,(_,cx)=>{this.mode='structured';cx.notify();}),
       button('ops-health-nav','Health',this.mode==='health',t,(_,cx)=>{this.mode='health';cx.notify();}),
@@ -1482,7 +1671,7 @@ export default class EngineeringOps extends View {
       ...(decisions?[badge(`${decisions} decision${decisions===1?'':'s'}`,tone('review',dark))]:[])
     ];
     const presets=SPLIT_PRESETS.map(p=>button(`ops-size-${p.key}`,p.label,false,t,(_,cx)=>this.resizeSplit(p,cx)));
-    const projects=['help','services'].includes(this.mode)?[]:this.mode==='integrations'?[button('ops-catalog-reload','Reload catalog',false,t,(_,cx)=>{if(!this.setupSaving)this.openIntegrations(cx);})]:this.mode==='health'?[text('All integrations',t.muted,11).flex_none()]:['All',...(this.config?.linear.projects||[])].map((p,idx)=>button(`project-${idx}`,p,this.project===p,t,(_,cx)=>{this.project=p;this.prTicket=null;this.prNumber=null;this.prFilter='all';this.attentionSelection=null;this.attentionNotice='';cx.notify();}));
+    const projects=['help','services','preferences','workspaces'].includes(this.mode)?[]:this.mode==='integrations'?[button('ops-catalog-reload','Reload catalog',false,t,(_,cx)=>{if(!this.setupSaving)this.openIntegrations(cx);})]:this.mode==='health'?[text('All integrations',t.muted,11).flex_none()]:['All',...(this.config?.linear.projects||[])].map((p,idx)=>button(`project-${idx}`,p,this.project===p,t,(_,cx)=>{this.project=p;this.prTicket=null;this.prNumber=null;this.prFilter='all';this.prQuery='';this.prSearchInput?.set_value('');this.labelFilters=[];this.labelMatchAll=false;this.labelPickerOpen=false;this.labelDraft=[];this.labelDraftAll=false;this.labelQuery='';this.labelPage=0;this.attentionSelection=null;this.attentionNotice='';cx.notify();}));
     const backlog=this.mode==='board'&&this.snapshot&&!query?[toggleBacklog]:[];
     const reviews=['digest','projects','activity','help','services','structured'].includes(this.mode)||this.mode==='health'||this.mode==='integrations'||(this.mode==='board'&&query)?[]:[reviewControl];
     const ci=this.mode==='health'||this.mode==='integrations'?[]:[ciStatus];
@@ -1496,24 +1685,36 @@ export default class EngineeringOps extends View {
       else{this.helpReturn=this.mode;this.mode='help';}
       cx.notify();
     });
+    const prefsButton=button('ops-preferences-nav','Saved views & alerts',this.mode==='preferences',t,(_,cx)=>{this.mode='preferences';this.loadViewPrefs(cx);cx.notify();});
     const settingsButton=button('ops-settings','⚙ Settings',false,t,()=>run('app.settings',{section:'look'}));
     const searchControls=['board','activity'].includes(this.mode)?[
       ...(this.searchInput?[this.searchField(t,query)]:[]),
       ...(query?[button('ops-search-clear','Clear',false,t,(_,cx)=>this.clearSearch(cx)),text(this.mode==='activity'?'Filtering activity':`${boardIssues.length} tickets`,t.muted,11).flex_none()]:[])
     ]:[];
+    const labelSummary=labelFilters.length===0?'All labels':labelFilters.length===1?(availableLabels.find(l=>l.id===labelFilters[0])?.name||'Unavailable label').slice(0,24):labelFilters.length+' labels ('+(this.labelMatchAll?'all':'any')+')';
+    const labelControls=this.mode==='board'&&this.snapshot?[
+      button('ops-label-open','Labels: '+labelSummary+' ▾',this.labelPickerOpen||labelFilters.length>0,t,(_,cx)=>{if(this.labelPickerOpen){this.labelPickerOpen=false;cx.notify();}else this.openLabelPicker(cx);}),
+      ...(labelFilters.length?[button('ops-label-clear','Clear labels',false,t,(_,cx)=>{this.labelFilters=[];this.labelMatchAll=false;this.labelPickerOpen=false;cx.notify();})]:[])
+    ]:[];
     const row=()=>h_flex().items_center().gap(6);
     const header=this.width>=1200?[
       toolbarRow('ops-title-row',row().child(title).child(version).children(nav).child(div().flex_1()).children(agentStatus).child(servicesButton).child(integrationButton).child(settingsButton).child(helpButton)),
-      toolbarRow('ops-project-row',row().children(searchControls).children(projects).children(backlog).children(reviews).child(div().flex_1()).children(presets).children(ci).child(linearStatus).child(githubStatus).child(reload))
+      toolbarRow('ops-project-row',row().children(searchControls).children(labelControls).child(prefsButton).children(projects).children(backlog).children(reviews).child(div().flex_1()).children(presets).children(ci).child(linearStatus).child(githubStatus).child(reload))
     ]:[
       toolbarRow('ops-title-row',row().child(title).child(version).child(div().flex_1()).child(helpButton)),
       toolbarRow('ops-nav-row',row().children(nav).child(div().flex_1()).children(agentStatus).child(reload).child(servicesButton).child(integrationButton).child(settingsButton)),
-      toolbarRow('ops-project-row',row().children(searchControls).children(projects).children(backlog).child(div().flex_1()).children(reviews).children(presets).children(ci).child(linearStatus).child(githubStatus))
+      toolbarRow('ops-project-row',row().children(searchControls).children(labelControls).child(prefsButton).children(projects).children(backlog).child(div().flex_1()).children(reviews).children(presets).children(ci).child(linearStatus).child(githubStatus))
     ];
-    const root=v_flex().id('engineering-ops-root').on_size_change((size,cx)=>{if(this.width!==size.width){this.width=size.width;cx.notify();}}).size_full().bg(t.chrome).gap(6).p(9).children(header).children(this.refreshNotice?[text(this.refreshNotice,t.muted,11).flex_none()]:[]).children(this.mode==='board'&&this.searchError?[text(this.searchError,t.blocked,10).flex_none()]:[]).children(this.mode==='board'&&hiddenActive.length?[this.hiddenActiveRow(hiddenActive,t,dark,linearCurrent)]:[]);
+    const root=v_flex().id('engineering-ops-root').on_size_change((size,cx)=>{if(this.width!==size.width){this.width=size.width;cx.notify();}}).size_full().bg(t.chrome).gap(6).p(9).children(header).children(this.refreshNotice?[text(this.refreshNotice,t.muted,11).flex_none()]:[]).children(this.mode==='board'&&this.searchError?[text(this.searchError,t.blocked,10).flex_none()]:[]).children(this.mode==='board'&&!this.labelPickerOpen&&hiddenActive.length?[this.hiddenActiveRow(hiddenActive,t,dark,linearCurrent)]:[]);
     let body;
-    if(this.mode==='help'){
+    if(this.mode==='board'&&this.labelPickerOpen){
+      body=this.labelPickerPanel(availableLabels,t);
+    } else if(this.mode==='help'){
       body=this.helpPanel(t);
+    } else if(this.mode==='preferences'){
+      body=this.prefsPanel(t);
+    } else if(this.mode==='workspaces'){
+      body=this.workspacePanel(t,dark,roster,linearCurrent&&!this.workerStatusError,!gh.stale&&!this.githubStatusError);
     } else if(this.mode==='services'){
       body=this.servicesPanel(t,dark,health,list);
     } else if(this.mode==='integrations'){
@@ -1548,6 +1749,7 @@ export default class EngineeringOps extends View {
         };
         body=v_flex().id('ops-attention').flex_1().min_h(0).overflow_y_scrollbar().gap(5)
           .child(text('Needs attention',t.foreground,12).flex_none())
+          .children(allInbox.length!==inbox.length?[text((allInbox.length-inbox.length)+' optional reminders muted in Saved views & alerts. Agent requests remain visible.',t.muted,11).whitespace_normal()]:[])
           .children(this.attentionNotice?[text(this.attentionNotice,t.blocked,11).whitespace_normal().flex_none()]:[])
           .children(!linearCurrent||githubInScope&&gh.stale?[text('Some sources are unavailable or stale; counts include verified current signals only.',t.blocked,11).whitespace_normal().flex_none()]:[])
           .children(inbox.length?inbox.map(itemRow):[text('No current blockers, decisions or reviews reported.',t.muted,11).flex_none()])

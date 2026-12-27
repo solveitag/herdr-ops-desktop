@@ -47,13 +47,17 @@ class InstallTests(unittest.TestCase):
         self.assertEqual({k: after[k] for k in before}, before)
         board = 'engineering-ops' + SUFFIX
         rail = 'engineering-ops-agents' + SUFFIX
-        self.assertEqual(len(set(after)-set(before)), 7)
+        self.assertEqual(len(set(after)-set(before)), 8)
         layout = json.loads(after[f'layouts/{board}.json'])
         self.assertIn(f'"mod": "{board}"', json.dumps(layout))
         self.assertIn(f'"mod": "{rail}"', json.dumps(layout))
         for name in ('engineering-ops', 'engineering-ops-agents'):
             for filename in ('main.js', 'model.js', 'mod.json'):
-                self.assertEqual(after[f'mods/{name+SUFFIX}/{filename}'], (ROOT/'mods'/name/filename).read_bytes())
+                expected = (ROOT/'mods'/name/filename).read_bytes()
+                if name == 'engineering-ops' and filename == 'main.js':
+                    expected = expected.replace(b'mods/engineering-ops/ops-brand.svg', f'mods/{board}/ops-brand.svg'.encode())
+                self.assertEqual(after[f'mods/{name+SUFFIX}/{filename}'], expected)
+        self.assertEqual(after[f'mods/{board}/ops-brand.svg'], (ROOT/'mods/engineering-ops/ops-brand.svg').read_bytes())
         self.assertEqual(self.install('--side-by-side').returncode, 0)
         self.assertEqual(self.files(), after)
 

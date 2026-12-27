@@ -312,6 +312,10 @@ def bridge_listening(port):
 
 
 def bridge_command(args):
+    external = getattr(args, "bridge_external", False)
+    if external and (args.bridge_repo is None or args.bridge_windows_core or args.bridge_approvals
+                     or args.bridge_terminal_view or args.bridge_activity_events):
+        raise PreflightError("Externally managed bridge needs its checkout and port only; configure capabilities at its owner startup.")
     if args.bridge_repo is None:
         if args.bridge_windows_core or args.bridge_approvals or args.bridge_terminal_view or args.bridge_activity_events:
             raise PreflightError("Specify --bridge-repo with bridge options")
@@ -323,6 +327,8 @@ def bridge_command(args):
         raise PreflightError("Bridge checkout path is missing or incomplete. Specify the absolute path to the existing reviewed mobile checkout.")
     if not 1024 <= args.bridge_port <= 65535:
         raise PreflightError("Invalid bridge port")
+    if external:
+        return None
     command = ["/bin/bash", str(repo / "bridge/run-supervised.sh"), "--home", str(args.home),
                "--port", str(args.bridge_port)]
     for enabled, flag in [(args.bridge_windows_core, "--windows-core"),
@@ -483,6 +489,8 @@ def run_services(args, directory, config, command):
     if not sys.stdin.isatty():
         raise sync_linear.SyncError("Use an interactive terminal for hidden key prompts")
     sources = providers(config)
+    external = getattr(args, "bridge_external", False)
+    observed_port = args.bridge_port if command or external else None
     stop = threading.Event()
     failures = []
     threads = []
@@ -496,6 +504,8 @@ def run_services(args, directory, config, command):
         if command:
             check_bridge_idle(args.bridge_port)
         print("Will start: " + ", ".join(sources) + (", trusted Android bridge" if command else ""), flush=True)
+        if external:
+            print("Android bridge: independently managed; this console will observe it but never start or stop it.")
         if command:
             print("Bridge options: " + (", ".join(f for f in command if f.startswith("--enable-")) or "None (read only)"))
         print("Use the same OS as previous provider watchers. Confirm no other watcher or bridge task is scheduled to run.")
@@ -548,7 +558,7 @@ def run_services(args, directory, config, command):
                     break
                 if bridge is not None:
                     bridge.tick(time.monotonic())
-                labels = service_labels(directory, config, args.bridge_port if command else None)
+                labels = service_labels(directory, config, observed_port)
                 if labels != previous:
                     print(" | ".join(labels), flush=True)
                     previous = labels
@@ -562,7 +572,7 @@ def run_services(args, directory, config, command):
                 thread.join()
             signal.signal(signal.SIGINT, old_int)
             signal.signal(signal.SIGTERM, old_term)
-            print_summary(directory, config, args.bridge_port if command else None)
+            print_summary(directory, config, observed_port)
             for source in sources[:len(threads)]:
                 if status_label(directory, source, config) != "Stopped (last reported)":
                     failures.append(source)
@@ -612,6 +622,8 @@ def start_tmux_console(args):
     command = [sys.executable, str(script), "--home", str(args.home), "--hold-console"]
     if args.bridge_repo is not None:
         command += ["--bridge-repo", str(args.bridge_repo), "--bridge-port", str(args.bridge_port)]
+        if getattr(args, "bridge_external", False):
+            command.append("--bridge-external")
         for enabled, flag in [(args.bridge_windows_core, "--bridge-windows-core"),
                               (args.bridge_approvals, "--bridge-approvals"),
                               (args.bridge_terminal_view, "--bridge-terminal-view"),
@@ -636,6 +648,7 @@ def main():
     p.add_argument("--home", required=True, type=Path, help="Existing absolute app home")
     p.add_argument("--bridge-repo", type=Path, help="Optional existing trusted mobile checkout (Linux/WSL only)")
     p.add_argument("--bridge-port", type=int, default=18765)
+    p.add_argument("--bridge-external", action="store_true", help="Observe independently managed trusted bridge; never start or stop it")
     p.add_argument("--bridge-windows-core", action="store_true")
     p.add_argument("--bridge-approvals", action="store_true")
     p.add_argument("--bridge-terminal-view", action="store_true")
@@ -656,7 +669,7 @@ def main():
                 not re.fullmatch(r"[A-Za-z0-9-]{1,64}", args.diagnostic_id)):
             raise PreflightError("Diagnostic observations require status and an existing bridge checkout")
         if args.action == "stop":
-            if args.bridge_repo or args.bridge_port != 18765 or args.bridge_windows_core or args.bridge_approvals or args.bridge_terminal_view or args.bridge_activity_events:
+            if args.bridge_repo or args.bridge_external or args.bridge_port != 18765 or args.bridge_windows_core or args.bridge_approvals or args.bridge_terminal_view or args.bridge_activity_events:
                 raise PreflightError("Stop needs only the same --home. It stops the services owned by that console.")
             return stop_console(args.home)
         directory = args.home / "data/engineering-ops"
@@ -664,7 +677,7 @@ def main():
         command = bridge_command(args)
         if args.action == "status":
             observation = record_bridge_observation(directory, args.bridge_port, args.diagnostic_id) if args.diagnostic_id else None
-            print_summary(directory, config, args.bridge_port if command else None, observation)
+            print_summary(directory, config, args.bridge_port if command or args.bridge_external else None, observation)
             return 0
         if args.tmux:
             return start_tmux_console(args)

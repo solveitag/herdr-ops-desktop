@@ -1,7 +1,7 @@
 {
-  "name": "herdr-engineering-ops",
+  "name": "herdr-ops-desktop",
   "private": true,
-  "version": "0.4.2",
+  "version": "0.4.6",
   "type": "module",
   "scripts": {
     "test": "node --test tests/model.test.js tests/view.test.js"
