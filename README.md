@@ -6,31 +6,37 @@ A local engineering dashboard for [Herdr desktop](https://herdr.dev/). See your 
 
 **Android companion:** [Engineering Ops for Herdr, Android](https://github.com/solveitag/herdr-ops-android). Monitor the same scoped engineering work securely on your phone.
 
-![Engineering Ops v0.3.9 with fictional board, terminal and current agent assignment reports](docs/images/demo-workspace-v039.png)
+![Engineering Ops v0.4.6 fictional board with label filters and workspace groups](docs/images/demo-workspace-v046.png)
 
-*The v0.3.9 workspace illustration uses fictional projects, tickets, PRs, agent labels and terminal content to show explicit assignment reporting and background agents. It is not a live screenshot or native acceptance evidence. The supporting Activity, Digest, Projects and Help illustrations below show the earlier v0.3.6 design; Integration Health shows v0.3.8.*
+*The v0.4.6 workspace illustration uses only fictional data. It is not a native screenshot or acceptance evidence. The supporting Activity, Digest, Projects and Help illustrations below show the earlier v0.3.6 design; Integration Health shows v0.3.8.*
 
-**v0.4.2 (beta)** · Source-available · Read-only integrations
+**v0.4.6 (beta candidate)** · Source-available · Read-only integrations
 
 ## What it does
 
 - Choose one Linear team and up to 20 projects. Filter a Kanban board by project, with Backlog and In Review hidden by default.
+- Select multiple discovered Linear labels, matching any or all, and combine local PR filters with search.
+- Inspect workspace-level agent summaries and filter/group the agent rail by workspace. Save up to three local filter views, set optional attention preferences, and open public feedback links from Help.
 - Optionally map one GitHub repository to a selected project and view pull requests, check status and review signals.
 - Switch between existing Herdr Spaces and live agent reports in a vertical sidebar, including retained shell-only Spaces and read-only background agent reports. See current ticket assignments, permission requests and owner decisions.
 - Enable reviewed, opt-in [Codex and Claude Code assignment reporting](docs/CURRENT_TICKET_REPORTING.md) using explicit first-line declarations. Old or unconfirmed reports are not treated as current assignments.
 - Keep terminal sessions in view. Resize the board and terminal panes using the native layout controls.
 - Inspect Herdr Core inventory, Linear and GitHub worker/cache health, and optional manually checked Android bridge evidence in one Health view.
-- Use Services to review a visible foreground service console on Linux/WSL, with explicit start, stop and status actions. No automatic startup or agent launches.
+- Use Services to review a visible foreground service console on Linux/WSL, with explicit start, stop and status actions. No automatic provider or agent launches. An optional independently managed Android bridge is observed, not owned, by the desktop console.
 - Use Attention to review live requests, blockers and PR review signals, then open the actual native terminal.
 - Follow observed changes in Activity, with optional local history (off by default).
 - Use Digest and Projects for dated delivery totals and current ticket flow.
 - Open offline Help for guided setup, a searchable curated Changelog, commands, retention and troubleshooting.
 - View opt-in structured agent decision requests, progress and handoffs in Reports. These are agent assertions, not verified outcomes or native approvals.
-- Keep the optional visible service console in a dedicated owner-started tmux session on Linux/WSL. Individual provider workers and the owned bridge supervisor retry unexpected exits independently; host reboot still requires manual startup.
+- Keep the optional visible service console in a dedicated owner-started tmux session on Linux/WSL. Individual provider workers and the owned bridge supervisor retry unexpected exits independently; host reboot still requires manual Core/SSH recovery and provider startup.
 
-Engineering Ops does not write to Linear or GitHub, grant approvals, launch agents, merge PRs or deploy software. This is an independent Herdr layout containing two custom mods, not a fork or official Herdr product.
+Engineering Ops does not write to Linear or GitHub, grant approvals, launch or move agents, merge PRs or deploy software. This is an independent Herdr layout containing two custom mods, not a fork or official Herdr product.
 
 ## A closer look
+
+[![Fictional workspace dashboard](docs/images/demo-workspaces-v046.png)](docs/images/demo-workspaces-v046.png)
+
+Workspace summaries use live native inventory and known scoped links, not inferred assignments.
 
 | Activity history | Daily digest |
 | --- | --- |
@@ -73,7 +79,7 @@ You need Herdr desktop (not the TUI), its core runtime and Python 3.10+. Node.js
 
 Read [integration setup](docs/CONNECT.md) before using a token. The provider scripts run visibly in a terminal, prompt for credentials locally, and retain only scoped metadata in the app home. They support manual snapshots and foreground polling. The desktop mod reads those files.
 
-**Compatibility:** Windows Herdr desktop with WSL foreground workers is the tested native pilot environment. The v0.3.8 development pilot passed native mod checks, workspace recovery (owner-confirmed), wide light-mode Health, Board, Activity and Services checks, and an explicit local Android bridge observation with expiry while the phone remained connected. The v0.3.9 development pilot also passed isolated native mod checks, a side-by-side layout switch, explicit Codex and Claude assignment changes, background agent visibility and coordinated Android reporting. Native Linux and macOS desktop behavior has not been verified. Both v0.3.8 version-named mods passed the native check command in an isolated profile from a normal Windows PowerShell session. The v0.4.2 development candidates passed both Windows native mod checks and a side-by-side Help Changelog rendering check. In a scoped Windows/WSL pilot the owner-started tmux console, SSH tunnel reconnection and owned bridge supervisor restart recovered successfully with Android v0.1.19. Independent provider fault injection, full host reboot, and the full new structured-report workflow were not independently native-tested in this release cycle. No automatic startup is included.
+**Compatibility:** Windows Herdr desktop with WSL foreground workers is the tested native pilot environment. The v0.3.8 development pilot passed native mod checks, workspace recovery (owner-confirmed), wide light-mode Health, Board, Activity and Services checks, and an explicit local Android bridge observation with expiry while the phone remained connected. The v0.3.9 development pilot also passed isolated native mod checks, a side-by-side layout switch, explicit Codex and Claude assignment changes, background agent visibility and coordinated Android reporting. Native Linux and macOS desktop behavior has not been verified. Both v0.3.8 version-named mods passed the native check command in an isolated profile from a normal Windows PowerShell session. The v0.4.2 development candidates passed both Windows native mod checks and a side-by-side Help Changelog rendering check. In a scoped Windows/WSL pilot the owner-started tmux console, SSH tunnel reconnection and owned bridge supervisor restart recovered successfully with Android v0.1.19. The later v0.4.6 development pilot checked the new layout, filters, workspace dashboard and a manual host-reboot recovery. The exact public export requires native checks. Automatic provider and agent startup are not included.
 
 ## Ticket navigation
 

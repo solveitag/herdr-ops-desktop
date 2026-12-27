@@ -15,9 +15,15 @@ def install_files(side_by_side):
     files=[]
     for name in MODS:
         # Register code before the mod manifest and both mods before the layout.
-        for filename in ('main.js','model.js','mod.json'):
+        filenames=('main.js','model.js','ops-brand.svg','mod.json') if name==MODS[0] else ('main.js','model.js','mod.json')
+        for filename in filenames:
             src=pathlib.Path('mods')/name/filename
-            files.append((pathlib.Path('mods')/names[name]/filename,(ROOT/src).read_bytes()))
+            content=(ROOT/src).read_bytes()
+            if side_by_side and name==MODS[0] and filename=='main.js':
+                old=b'mods/engineering-ops/ops-brand.svg'
+                if content.count(old)!=1: raise ValueError('Unexpected brand asset path')
+                content=content.replace(old,('mods/'+names[name]+'/ops-brand.svg').encode('utf-8'))
+            files.append((pathlib.Path('mods')/names[name]/filename,content))
     layout=(ROOT/LAYOUT).read_bytes()
     if side_by_side:
         seen=set()

@@ -8,7 +8,7 @@ import warnings
 ENDPOINT = 'https://api.linear.app/graphql'
 QUERY = '''query EngineeringOps($filter: IssueFilter!, $after: String) {
   issues(first: 100, after: $after, filter: $filter, orderBy: updatedAt) {
-    nodes { identifier title url priority updatedAt completedAt state {name type} project {id name} team {id key} }
+    nodes { identifier title url priority updatedAt completedAt state {name type} project {id name} team {id key} labels(first: 32) { nodes {id name} pageInfo {hasNextPage} } }
     pageInfo {hasNextPage endCursor}
   }
 }'''
@@ -73,6 +73,29 @@ def fetch_all(token, filters, page_fn=request_page):
     raise SyncError('Pagination safety limit reached; narrow project scope')
 
 
+def issue_labels(connection):
+    """Optional label metadata. Never infer an empty label set from missing data."""
+    if not isinstance(connection, dict) or not isinstance(connection.get('nodes'), list):
+        return [], False
+    rows, seen = [], set()
+    info = connection.get('pageInfo')
+    complete = isinstance(info, dict) and info.get('hasNextPage') is False and len(connection['nodes']) <= 32
+    for value in connection['nodes'][:32]:
+        if not isinstance(value, dict):
+            complete = False
+            continue
+        key, name = value.get('id'), value.get('name')
+        if (not isinstance(key, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', key)
+            or not isinstance(name, str) or not 1 <= len(name) <= 120 or not name.strip()
+            or any(ord(c) < 32 or 127 <= ord(c) <= 159 or 0xD800 <= ord(c) <= 0xDFFF for c in name)
+            or key in seen):
+            complete = False
+            continue
+        seen.add(key)
+        rows.append({'id': key, 'name': name})
+    return rows, complete
+
+
 def snapshot(token, team, projects, page_fn=request_page, now=None, *, team_id=None, project_ids=None):
     now=now or utc_now()
     base={'team':{'key':{'eq':team}},'project':{'name':{'in':projects}}}
@@ -95,6 +118,9 @@ def snapshot(token, team, projects, page_fn=request_page, now=None, *, team_id=N
         url=n.get('url')
         match=re.fullmatch(r'https://linear\.app/[A-Za-z0-9_-]+/issue/([A-Z][A-Z0-9]{1,11}-[0-9]+)(?:/[A-Za-z0-9_-]+)?',url) if isinstance(url,str) and len(url)<=2048 else None
         result[identifier]={'identifier':identifier,'title':str(n['title'])[:240], 'priority':n['priority'], 'updatedAt':n['updatedAt'], 'completedAt':n.get('completedAt'), 'status':state.get('name',''), 'statusType':state.get('type',''), 'project':project}
+        if 'labels' in n:
+            labels, complete = issue_labels(n['labels'])
+            result[identifier].update(labels=labels, labelsComplete=complete)
         if match and match.group(1)==identifier: result[identifier]['url']=url
     return {'version':1,'source':'linear','team':team,'projects':projects,'fetchedAt':iso(now),'issues':list(result.values())}
 

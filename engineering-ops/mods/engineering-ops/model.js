@@ -1,14 +1,41 @@
 // Pure functions shared by the Herdr panel and tests. No network or shell access.
-export const APP_VERSION = "0.4.2";
-// The light palette is scoped to our two mods; never edit Herdr's native
-// theme, terminal ANSI colors, or user settings. Dark mode stays host-native.
+export const APP_VERSION = "0.4.6";
+// Scoped appearance tokens. Do not change host settings, terminal colors or
+// the native dark palette. Passive dividers are separate from control borders.
 export const OPS_LIGHT_THEME=Object.freeze({
-  chrome:'#E9EFF5',surface:'#FFFFFF',raised:'#DDE9F8',foreground:'#172B40',
-  muted:'#46596D',dim:'#53667A',border:'#71859B',accent:'#174F93',
-  blocked:'#A12222',idle:'#53667A'
+  chrome:'#F2F5F8',surface:'#FFFFFF',raised:'#E8EEF4',foreground:'#172A3D',
+  muted:'#3D5267',dim:'#4F657A',border:'#647A90',accent:'#1E5488',
+  blocked:'#9E2525',idle:'#4F657A',panelBorder:'#CBD6E1',
+  selected:'#DCEBFA',selectedInk:'#174A7B',hover:'#EEF4FA',field:'#FFFFFF'
 });
 export function engineeringTheme(native,dark){
-  return dark===false?{...native,...OPS_LIGHT_THEME}:native;
+  return dark===false?{...native,...OPS_LIGHT_THEME,opsLight:true}:native;
+}
+export function panelBorder(t){return t.opsLight===true?t.panelBorder:t.border;}
+export function controlStyle(t,selected=false){
+  const light=t.opsLight===true;
+  const fill=selected?(light?t.selected:t.raised):t.surface;
+  return {fill,border:selected?t.accent:t.border,ink:selected?(light?t.selectedInk:t.foreground):t.muted,
+    hover:light?(selected?t.selected:t.hover):t.raised};
+}
+export function fieldStyle(t,active=false,darkBorder=t.border,darkFill=t.raised){
+  return t.opsLight===true?{fill:t.field,border:active?t.accent:t.border}:
+    {fill:darkFill,border:active?t.accent:darkBorder};
+}
+// A single semantic palette for both independently installed mods. Keep the
+// original dark tuples exactly; the light wells and fills are less saturated.
+const PALETTE={
+  backlog:['#AABBD0','#303C50','#202733','#374C65','#DEE7EF','#EEF2F6'],
+  queue:['#C4B5FD','#382C58','#282238','#5A3B9C','#E9E0F6','#F2EFF8'],
+  working:['#7DD3FC','#153E59','#172C3D','#075985','#D7E9F8','#EAF2F9'],
+  review:['#FCD34D','#48341C','#30281E','#804A10','#F7E8C5','#FAF4E7'],
+  done:['#6EE7B7','#164B3A','#17332C','#086448','#D7EBE0','#EAF4EE'],
+  blocked:['#FCA5A5','#54292D','#312125','#991B1B','#F6DDDD','#FBEEEE'],
+  high:['#FDBA74','#4C3120','#30251D','#913710','#FAE7D2','#FCF3E9']
+};
+export function engineeringTone(name,dark){
+  const c=PALETTE[name]||PALETTE.backlog,n=dark?0:3;
+  return {ink:c[n],fill:c[n+1],wash:c[n+2],light:!dark};
 }
 export const LANES = [
   {key:'backlog', label:'Backlog'}, {key:'queue', label:'Queue'},
@@ -254,10 +281,11 @@ export function agentRoster(agentList, matches, snapshot, paneList=[]) {
     // Use a person-chosen pane name as a stable identity. A name containing
     // ticket IDs is assignment metadata, not a durable role name.
     const explicitName=[a.pane_name,pane?.name].find(n=>typeof n==='string'&&n.trim()&&!ticketKeys(n).length);
-    const displayName=a.background?a.backgroundName||`${program} ${a.address}`:explicitName?.trim()||a.space_name||`${program} ${a.address}`;
+    const displayName=a.background?a.backgroundName||`${program} ${a.address}`:explicitName?.trim()||([a.tab_name,pane?.tab_name].find(n=>typeof n==='string'&&n.trim()&&!/^\d+$/.test(n.trim())&&!ticketKeys(n).length))||a.space_name||`${program} ${a.address}`;
     return {
       address:a.address,
       pane:a.pane||null,
+      space:a.space||null,
       background:Boolean(a.background),
       program,
       displayName,
@@ -331,8 +359,46 @@ function matchesSearch(query, keys, fields){
 export function matchesAgentSearch(a,query){
   return matchesSearch(query,[a.assignment?.ticket],[a.assignment?.ticket,a.displayName,a.issueTitle,a.issueStatus,a.status,a.program]);
 }
+// Label identifiers, not names, distinguish workspace/team labels.
+export function issueLabels(issue){
+  const values=Array.isArray(issue?.labels)?issue.labels:[];
+  const seen=new Set();
+  return values.slice(0,32).filter(l=>{
+    if(!l||typeof l.id!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(l.id)||typeof l.name!=='string'||!l.name.trim()||[...l.name].length>120||/[\x00-\x1f\x7f-\x9f]/u.test(l.name)||seen.has(l.id))return false;
+    seen.add(l.id);return true;
+  });
+}
+export function labelsKnown(issue){
+  return issue?.labelsComplete===true&&Array.isArray(issue.labels)&&issue.labels.length===issueLabels(issue).length;
+}
+export function labelOptions(issues){
+  const labels=new Map();
+  for(const i of issues)for(const l of issueLabels(i))labels.set(l.id,l.name);
+  const counts=new Map();
+  for(const name of labels.values())counts.set(name,(counts.get(name)||0)+1);
+  return [...labels].map(([id,name])=>({id:'label:'+id,name:counts.get(name)>1?name+' ('+id.slice(0,8)+')':name}))
+    .sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
+}
+export function matchesLabel(issue,filter='all'){
+  if(filter==='all')return true;
+  if(filter==='none')return labelsKnown(issue)&&issueLabels(issue).length===0;
+  if(filter==='unknown')return !labelsKnown(issue);
+  return issueLabels(issue).some(l=>'label:'+l.id===filter);
+}
+// Empty selection means unfiltered. Special choices are exclusive; custom
+// labels are selected by provider ID and can match any or all observed labels.
+export function toggleLabelSelection(selected,id){
+  if(id==='all')return [];
+  if(selected.includes(id))return selected.filter(v=>v!==id);
+  if(id==='none'||id==='unknown')return [id];
+  return [...selected.filter(v=>v.startsWith('label:')),id];
+}
+export function matchesLabels(issue,selected=[],matchAll=false){
+  if(!selected.length)return true;
+  return matchAll?selected.every(id=>matchesLabel(issue,id)):selected.some(id=>matchesLabel(issue,id));
+}
 export function matchesIssueSearch(i,query,agentRows=[]){
-  return matchesSearch(query,[i.identifier],[i.identifier,i.title,i.status,i.project,...agentRows.map(a=>a.displayName)]);
+  return matchesSearch(query,[i.identifier],[i.identifier,i.title,i.status,i.project,...issueLabels(i).map(l=>l.name),...agentRows.map(a=>a.displayName)]);
 }
 export function isActiveAgent(a){
   return a?.status==='working'||a?.status==='blocked'||a?.status==='error'||Boolean(a?.decision);
@@ -723,11 +789,16 @@ export const PR_FILTERS=[
   {key:'draft',label:'Draft'},
   {key:'review',label:'Review required'},
   {key:'failed',label:'CI failed'},
+  {key:'pending',label:'CI pending'},
+  {key:'approved',label:'Approved'},
+  {key:'changes',label:'Changes requested'},
+  {key:'conflicts',label:'Conflicts'},
+  {key:'unlinked',label:'Unlinked'},
   {key:'merged',label:'Merged'},
   {key:'closed',label:'Closed'}
 ];
 export function prFilterNeedsLive(filter) {
-  return filter==='review'||filter==='failed';
+  return ['review','failed','pending','approved','changes','conflicts'].includes(filter);
 }
 export function filterPRs(prs,filter='all',stale=false) {
   if(stale&&prFilterNeedsLive(filter)) return [];
@@ -738,11 +809,24 @@ export function filterPRs(prs,filter='all',stale=false) {
       case 'draft':return p.state==='OPEN'&&p.draft;
       case 'review':return p.state==='OPEN'&&!p.draft&&p.review==='REVIEW_REQUIRED';
       case 'failed':return p.state==='OPEN'&&['FAILURE','ERROR'].includes(p.checks);
+      case 'pending':return p.state==='OPEN'&&['PENDING','EXPECTED'].includes(p.checks);
+      case 'approved':return p.state==='OPEN'&&p.review==='APPROVED';
+      case 'changes':return p.state==='OPEN'&&p.review==='CHANGES_REQUESTED';
+      case 'conflicts':return p.state==='OPEN'&&p.mergeable==='CONFLICTING';
+      case 'unlinked':return !p.ticketKey;
       case 'merged':return p.state==='MERGED';
       case 'closed':return p.state==='CLOSED';
       default:return false;
     }
   });
+}
+export function searchPRs(prs,query){
+  const terms=normalizeSearch(query).toLowerCase().split(/\s+/).filter(Boolean);
+  return prs.filter(p=>terms.every(term=>{
+    if(/^#?\d+$/.test(term))return String(p.number)===term.replace(/^#/,'');
+    if(issueKey(term.toUpperCase()))return p.ticketKey?.toLowerCase()===term;
+    return [p.title,p.ticketKey].some(v=>typeof v==='string'&&v.toLowerCase().includes(term));
+  }));
 }
 export function prCounts(prs,stale=false) {
   return Object.fromEntries(PR_FILTERS.map(f=>[f.key,stale?null:filterPRs(prs,f.key).length]));
@@ -1090,6 +1174,8 @@ export function engineeringReport({config,board,github,linearCurrent,githubCurre
 // Local-only operator profile. No secret, executable, arbitrary command or
 // shell text fields. Only reviewed fixed CLI invocations can be constructed.
 const SERVICE_KEYS=['version','mode','desktopRepo','distro','user','bridgeRepo','approvals','terminalView','activityEvents'];
+// Omit the optional false field in existing v1 profiles for rollback compatibility.
+const EXTERNAL_BRIDGE_KEY='externalBridge';
 export const SERVICES_PROFILE_FILE='services-profile.json';
 const safeServicePath=value=>typeof value==='string'&&value.length<=500&&/^\/[A-Za-z0-9._ /-]+$/.test(value)&&
   value.split('/').slice(1).every(part=>part!==''&&part!=='.'&&part!=='..'&&part.trim()===part);
@@ -1109,18 +1195,20 @@ export function serviceProfile(value){
     if(value.bridgeRepo!==''&&!safeServicePath(value.bridgeRepo))throw new Error('Mobile checkout must be empty or an absolute Linux path.');
   }
   if(!value||typeof value!=='object'||Array.isArray(value)||
-     Object.keys(value).length!==SERVICE_KEYS.length||!SERVICE_KEYS.every(k=>Object.hasOwn(value,k))||
+     Object.keys(value).some(k=>!SERVICE_KEYS.includes(k)&&k!==EXTERNAL_BRIDGE_KEY)||!SERVICE_KEYS.every(k=>Object.hasOwn(value,k))||
+     (Object.hasOwn(value,EXTERNAL_BRIDGE_KEY)&&typeof value.externalBridge!=='boolean')||
      value.version!==1||!['wsl','linux'].includes(value.mode)||!safeServicePath(value.desktopRepo)||
      typeof value.bridgeRepo!=='string'||(value.bridgeRepo!==''&&!safeServicePath(value.bridgeRepo))||
      !['approvals','terminalView','activityEvents'].every(k=>typeof value[k]==='boolean')||
-     (!value.bridgeRepo&&(value.approvals||value.terminalView||value.activityEvents)))
+     (!value.bridgeRepo&&(value.approvals||value.terminalView||value.activityEvents||value.externalBridge))||
+     (value.externalBridge&&(value.approvals||value.terminalView||value.activityEvents)))
     throw new Error('Invalid Services setup');
   if(value.mode==='wsl'){
     if(typeof value.distro!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(value.distro)||
        typeof value.user!=='string'||! /^[a-z_][a-z0-9_-]{0,63}$/.test(value.user)||value.user==='root')
       throw new Error('Choose an existing WSL distribution and non-root user');
   }else if(value.distro!==''||value.user!=='')throw new Error('Native Linux does not use WSL settings');
-  return Object.fromEntries(SERVICE_KEYS.map(k=>[k,value[k]]));
+  return Object.fromEntries([...SERVICE_KEYS,...(value.externalBridge?[EXTERNAL_BRIDGE_KEY]:[])].map(k=>[k,value[k]]));
 }
 export function readServiceProfile(raw){
   if(raw==null)return null;
@@ -1136,7 +1224,8 @@ export function serviceConsoleArgs(profile,home,action,diagnosticId=null){
   const argv=['/usr/bin/python3',p.desktopRepo+'/scripts/services.py','--home',target,'--hold-console'];
   if(action!=='stop'&&p.bridgeRepo){
     argv.push('--bridge-repo',p.bridgeRepo);
-    if(action==='start'){
+    if(p.externalBridge)argv.push('--bridge-external');
+    else if(action==='start'){
       if(p.mode==='wsl')argv.push('--bridge-windows-core');
       if(p.approvals)argv.push('--bridge-approvals');
       if(p.terminalView)argv.push('--bridge-terminal-view');
@@ -1200,4 +1289,61 @@ export function structuredAgentReports(agentList,terminals,issues,current,now=Da
     }
   }
   return result;
+}
+
+// Workspace grouping uses native IDs, never a name or a ticket's project.
+export function agentWorkspaceGroups(roster,inventory){
+  const known=new Map((inventory?.groups||[]).flatMap(g=>g.rows.map(r=>[r.id,{id:r.id,name:r.name,machine:g.name,ready:g.state==='ready'}])));
+  const names=new Map();
+  for(const row of known.values())names.set(row.name,(names.get(row.name)||0)+1);
+  const rows=Array.from(known.values()).map(r=>({...r,label:names.get(r.name)>1?r.name+' ('+(r.machine||'Local')+')':r.name,agents:[]}));
+  const byId=new Map(rows.map(r=>[r.id,r]));
+  const unknown={id:null,label:'Workspace unknown / background',agents:[]};
+  for(const a of roster)(byId.get(a.space)||unknown).agents.push(a);
+  return [...rows.sort((a,b)=>a.label.localeCompare(b.label)||a.id.localeCompare(b.id)),...(unknown.agents.length?[unknown]:[])];
+}
+// Explicit local presets. Never save free-text searches, records, or credentials.
+export const VIEW_PREFS_FILE='view-preferences.json';
+export const DEFAULT_ATTENTION_PREFS=Object.freeze({github:true,linearReview:true});
+export function viewPreset(value,config){
+  if(!value||!config||typeof value!=='object'||!['All',...config.linear.projects].includes(value.project)||
+    !PR_FILTERS.some(f=>f.key===value.prFilter)||!['queue','working','review','done','backlog'].includes(value.lane)||
+    typeof value.matchAll!=='boolean'||typeof value.showReview!=='boolean'||typeof value.showBacklog!=='boolean'||
+    !Array.isArray(value.labels)||value.labels.length>100||new Set(value.labels).size!==value.labels.length||
+    !value.labels.every(id=>typeof id==='string'&&(/^(none|unknown)$/.test(id)||/^label:[A-Za-z0-9_-]{1,128}$/.test(id)))||
+    (value.labels.some(id=>id==='none'||id==='unknown')&&value.labels.length!==1))return null;
+  return {project:value.project,labels:[...value.labels],matchAll:value.matchAll,prFilter:value.prFilter,lane:value.lane,
+    showReview:value.showReview,showBacklog:value.showBacklog};
+}
+export function readViewPrefs(raw,config){
+  const empty={slots:[null,null,null],attention:{...DEFAULT_ATTENTION_PREFS}};
+  if(raw==null)return empty;
+  try{
+    if(typeof raw!=='string'||raw.length>40000)return empty;
+    const r=JSON.parse(raw);
+    if(r.version!==1)return empty;
+    const a=r.attention;
+    if(typeof a?.github==='boolean'&&typeof a?.linearReview==='boolean')empty.attention={github:a.github,linearReview:a.linearReview};
+    const scope=parseIntegrationConfig(JSON.stringify(r.scope));
+    if(config&&scope&&sameScope(scope,config)&&Array.isArray(r.slots)&&r.slots.length===3)
+      empty.slots=r.slots.map(v=>viewPreset(v,config));
+    return empty;
+  }catch(_){return empty;}
+}
+export function visibleAttention(items,prefs=DEFAULT_ATTENTION_PREFS){
+  return items.filter(i=>i.kind==='github'?prefs.github!==false:i.kind==='review'?prefs.linearReview!==false:true);
+}
+export function workspaceDashboard(roster,spaces,machines,linearCurrent,githubCurrent,prs,issues){
+  if(!Array.isArray(spaces)||!Array.isArray(machines)||new Set(spaces.map(s=>s?.id)).size!==spaces.length||
+    spaces.some(s=>typeof s?.id!=='string'||!s.id))return null;
+  const groups=machines.map(m=>({name:m.name,state:m.layout,rows:spaces.filter(s=>s.machine===m.name).map(s=>({id:s.id,name:s.name||'Unnamed space'}))}));
+  if(spaces.some(s=>!machines.some(m=>m.name===s.machine)))return null;
+  return {partial:!machines.length||machines.some(m=>m.layout!=='ready'),rows:agentWorkspaceGroups(roster,{groups}).map(g=>{
+    const current=g.ready===true;
+    const tickets=new Set(current&&linearCurrent?g.agents.filter(a=>a.ticket&&a.assignment?.ticket===a.ticket).map(a=>a.ticket):[]);
+    const keys=new Set(issues.filter(i=>tickets.has(i.identifier)).map(i=>i.identifier));
+    return {...g,current,working:current?g.agents.filter(a=>a.status==='working').length:null,
+      attention:current?g.agents.filter(a=>a.needsYou||a.decision||['blocked','error'].includes(a.status)).length:null,
+      linked:current&&linearCurrent?keys.size:null,openPRs:current&&linearCurrent&&githubCurrent?prs.filter(p=>p.state==='OPEN'&&keys.has(p.ticketKey)).length:null};
+  })};
 }

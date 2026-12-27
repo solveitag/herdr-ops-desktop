@@ -461,6 +461,60 @@ class ServiceTests(unittest.TestCase):
         self.assertIn("new-session", run.call_args.args[0])
 
 
+    def test_external_bridge_validates_without_producing_launch_command(self):
+        repo = self.home / "mobile"
+        (repo / "bridge").mkdir(parents=True)
+        for name in ("run-supervised.sh", "server.py", "supervise.py"):
+            (repo / "bridge" / name).touch()
+        args = self.args(bridge_repo=repo, bridge_external=True)
+        with patch.object(s.sys, "platform", "linux"), patch.object(s.os, "geteuid", return_value=1000, create=True):
+            self.assertIsNone(s.bridge_command(args))
+            with self.assertRaises(s.PreflightError):
+                s.bridge_command(self.args(bridge_external=True))
+            with self.assertRaises(s.PreflightError):
+                s.bridge_command(self.args(bridge_repo=repo, bridge_external=True, bridge_approvals=True))
+
+    def test_external_status_observes_but_never_starts_or_stops(self):
+        argv = ["services.py", "--home", str(self.home), "--bridge-repo", str(self.home),
+                "--bridge-external", "--diagnostic-id", "external-demo", "status"]
+        with patch.object(sys, "argv", argv), patch.object(s, "bridge_command", return_value=None), \
+                patch.object(s, "bridge_running", return_value=True), patch.object(s, "bridge_listening", return_value=True), \
+                patch.object(s, "run_services") as start, patch.object(s, "stop_console") as stop, \
+                patch.object(s, "print_summary") as summary:
+            self.assertEqual(s.main(), 0)
+            start.assert_not_called()
+            stop.assert_not_called()
+            self.assertEqual(summary.call_args.args[2], 18765)
+        receipt = json.loads((self.directory / s.BRIDGE_HEALTH_FILE).read_text())
+        self.assertTrue(receipt["listener"])
+
+    def test_external_bridge_is_not_owned_by_provider_console(self):
+        started = threading.Barrier(2)
+        handlers = {}
+        def install(sig, handler):
+            old = handlers.get(sig)
+            handlers[sig] = handler
+            return old
+        def watch(directory, source, config, fetch, interval, sleep, stop_requested):
+            leader = started.wait(timeout=3)
+            if leader == 0:
+                handlers[s.signal.SIGINT]()
+            sleep(3)
+            p.status(directory, source, config, "stopped")
+        with patch.object(sys.stdin, "isatty", return_value=True), patch("builtins.input", return_value="START"), \
+                patch.object(s.sync_linear, "read_hidden_token", side_effect=["fictional-linear", "github_pat_fictional"]), \
+                patch.object(s, "fetch_for", return_value=lambda: {}), patch.object(s.poll, "watch", side_effect=watch), \
+                patch.object(s.signal, "signal", side_effect=install), patch.object(s, "bridge_running", return_value=True), \
+                patch.object(s, "bridge_listening", return_value=True), patch.object(s, "start_bridge") as start, \
+                patch.object(s, "stop_bridge") as stop, patch.object(s, "check_bridge_idle") as idle:
+            self.assertEqual(s.run_services(self.args(bridge_external=True), self.directory, self.config, None), 0)
+            start.assert_not_called()
+            stop.assert_not_called()
+            idle.assert_not_called()
+        self.assertEqual(s.status_label(self.directory, "linear", self.config), "Stopped (last reported)")
+        self.assertEqual(s.status_label(self.directory, "github", self.config), "Stopped (last reported)")
+
+
 class VisibleConsoleTests(unittest.TestCase):
     def test_hold_keeps_result_visible_only_on_interactive_request(self):
         with patch.object(s, "main", return_value=1), patch.object(sys, "argv", ["services.py", "--hold-console"]), patch.object(sys.stdin, "isatty", return_value=True), patch("builtins.input", return_value="") as prompt:

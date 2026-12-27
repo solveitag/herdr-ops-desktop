@@ -1,38 +1,29 @@
 import { View, div } from 'gpui-kit';
-import { engineeringTheme } from './model.js';
+import { engineeringTheme, engineeringTone, controlStyle } from './model.js';
 import { h_flex, v_flex } from 'gpui-base';
 import * as base from 'gpui-base';
 import * as kit from 'gpui-kit';
 import * as herdrApi from 'herdr';
 import { agents, panes, appHome, readTextFile, checking, run, theme, settings, commands } from 'herdr';
-import { trackedAgentRoster, describeTrackedContext, sharedSearch, matchesAgentSearch, linearIssueUrl, isActiveAgent, agentAttentionOrder, trackingState, liveTerminalRecords, includeBackgroundAgents, reportedTicket, trackingIdentity, sameTrackingIdentity, trackingChoices, updateTracking, trackedTicket, TRACKING_KEY, laneFor, freshness, workerOnline, parseIntegrationConfig, parsePortableBoard, parseScopedWorker } from './model.js';
+import { trackedAgentRoster, describeTrackedContext, sharedSearch, matchesAgentSearch, linearIssueUrl, isActiveAgent, agentAttentionOrder, trackingState, liveTerminalRecords, includeBackgroundAgents, reportedTicket, trackingIdentity, sameTrackingIdentity, trackingChoices, updateTracking, trackedTicket, TRACKING_KEY, laneFor, freshness, workerOnline, parseIntegrationConfig, parsePortableBoard, parseScopedWorker, agentWorkspaceGroups } from './model.js';
 
-// Solid semantic accents with separate dark/light foregrounds and surfaces.
-const PALETTE={
-  backlog:['#AABBD0','#303C50','#202733','#374C65','#DCE6F1','#F1F5FA'],
-  queue:['#C4B5FD','#382C58','#282238','#6543B2','#E9DFFF','#F5F1FC'],
-  working:['#7DD3FC','#153E59','#172C3D','#075985','#D6EDFC','#EEF7FC'],
-  review:['#FCD34D','#48341C','#30281E','#854D0E','#FCEBC4','#FDF7E9'],
-  done:['#6EE7B7','#164B3A','#17332C','#086448','#D4F3E2','#ECF8F1'],
-  blocked:['#FCA5A5','#54292D','#312125','#991B1B','#FCE1E1','#FDF2F2'],
-  high:['#FDBA74','#4C3120','#30251D','#9A3412','#FFEDD5','#FFF7ED']
-};
-const tone=(name,dark)=>{
-  const c=PALETTE[name]||PALETTE.backlog;
-  const n=dark?0:3;
-  return {ink:c[n],fill:c[n+1],wash:c[n+2]};
-};
+const tone=engineeringTone;
 const dot=(color)=>div().size(7).rounded(4).bg(color).flex_none();
 const text=(value,color,size=12)=>div().text_size(size).text_color(color).child(String(value));
-const badge=(label,c)=>h_flex().h(20).px(7).rounded(4).bg(c.fill).items_center().flex_none().child(text(label,c.ink,10));
-const button=(id,label,selected,t,onClick)=>h_flex().id(id).h(28).px(9).items_center().flex_none().rounded(5).border(1)
- .border_color(selected?t.accent:t.border).bg(selected?t.raised:t.surface).cursor_pointer().hover(s=>s.bg(t.raised))
- .on_click(onClick).child(text(label,selected?t.foreground:t.muted,11));
+const badge=(label,c)=>h_flex().h(20).px(7).rounded(4).bg(c.fill).items_center().flex_none().child(text(label,c.ink,c.light?11:10));
+const button=(id,label,selected,t,onClick)=>{
+  const c=controlStyle(t,selected);
+  const caption=text(label,c.ink,11);
+  if(t.opsLight===true&&selected)caption.font_semibold();
+  return h_flex().id(id).h(28).px(9).items_center().flex_none().rounded(5).border(1)
+    .border_color(c.border).bg(c.fill).cursor_pointer().hover(s=>s.bg(c.hover))
+    .on_click(onClick).child(caption);
+};
 const agentTone=(status,dark)=>tone((status==='blocked'||status==='error')?'blocked':status==='working'?'working':status==='done'?'done':'backlog',dark);
 export default class AgentRail extends View {
   init(_p,cx){
     this.stackId='ops-terminal-stack';
-    this.railMode=null;this.openingSpace=false;
+    this.railMode=null;this.openingSpace=false;this.workspaceFilter='all';this.groupBySpace=true;this.workspacePicker=false;
     this.snapshot=null;this.worker=null;this.error='';this.loading=false;this.refreshEpoch=0;this.refreshStartedAt=null;this.refreshTask=null;this.visibleSync='';this.layoutError='';this.picker=null;this.pickerGroup='active';this.trackingError='';this.saving=false;
     if(checking()) return;
     this.refresh(cx);
@@ -139,7 +130,7 @@ export default class AgentRail extends View {
       .children(linearCurrent&&live&&tracked.available?[
         h_flex().gap(4).flex_wrap().flex_none().children([['active','Active'],['backlog','Backlog'],['done','Done']].map(([key,label])=>button(`ops-ticket-group-${key}`,label,this.pickerGroup===key,t,(_,cx)=>{this.pickerGroup=key;cx.notify();}))),
         v_flex().id('ops-ticket-choices').flex_1().min_h(0).overflow_y_scrollbar().gap(4)
-          .children(choices.length?choices.map(i=>v_flex().id(`ops-track-ticket-${i.identifier}`).w_full().min_w(0).flex_none().p(6).gap(3).rounded(5).border(1).border_color(t.border).bg(t.surface).cursor_pointer().hover(s=>s.bg(t.raised))
+          .children(choices.length?choices.map(i=>v_flex().id(`ops-track-ticket-${i.identifier}`).w_full().min_w(0).flex_none().p(6).gap(3).rounded(5).border(1).border_color(t.border).bg(t.surface).cursor_pointer().hover(s=>s.bg(controlStyle(t,false).hover))
             .on_click((_,cx)=>this.saveTicket(i.identifier,cx))
             .child(h_flex().items_center().gap(5).flex_wrap().child(text(i.identifier,t.accent,11)).child(text(i.status,t.muted,10)))
             .child(text(i.title,t.foreground,11).whitespace_normal())
@@ -265,14 +256,14 @@ export default class AgentRail extends View {
         const status=!ready?'Connection not ready':r.reported?r.reported+' live agent'+(r.reported===1?'':'s'):r.shellOnly?'Shell only · check recovery':'No agent reporting';
         const c=tone(!ready?'review':r.blocked?'blocked':r.working?'working':r.reported?'done':r.shellOnly?'review':'backlog',dark);
         const row=v_flex().id('ops-space-'+r.id).w_full().min_w(0).gap(2).p(5).rounded(5).border(1)
-          .border_color(r.active?t.accent:t.border).bg(r.active?t.raised:t.surface).flex_none()
+          .border_color(controlStyle(t,r.active).border).bg(controlStyle(t,r.active).fill).flex_none()
           .child(h_flex().gap(5).items_center().child(dot(c.ink))
             .child(text(r.name,t.foreground,12).font_semibold().truncate().min_w(0).flex_1())
             .children(r.active?[text('Selected',t.accent,10).flex_none()]:[]))
           .child(h_flex().gap(4).items_center().min_w(0)
             .child(text(status,c.ink,10).min_w(0).flex_1().truncate()).children(r.tabs===null?[]:[text('· '+r.tabs+' tab'+(r.tabs===1?'':'s'),t.dim,10).flex_none()]))
           .children(r.branch&&r.active?[text(r.branch,t.dim,10).truncate()]:[]);
-        if(ready)row.cursor_pointer().hover(s=>s.bg(t.raised)).on_click((_,cx)=>this.selectSpace(r.id,cx));
+        if(ready)row.cursor_pointer().hover(s=>s.bg(controlStyle(t,r.active).hover)).on_click((_,cx)=>this.selectSpace(r.id,cx));
         group.child(row);
       }
       scroll.child(group);
@@ -281,25 +272,33 @@ export default class AgentRail extends View {
   }
   agentRail(roster,t,dark,linearCurrent,tracked,inventory){
     const approvals=roster.filter(a=>a.needsYou?.approval).length, decisions=roster.filter(a=>a.decision).length;
-    const query=sharedSearch(herdrApi),filtered=roster.filter(a=>matchesAgentSearch(a,query)).sort((a,b)=>agentAttentionOrder(a)-agentAttentionOrder(b));
+    const query=sharedSearch(herdrApi),workspaces=agentWorkspaceGroups(roster,inventory);
+    const filtered=roster.filter(a=>matchesAgentSearch(a,query)&&(this.workspaceFilter==='all'||(this.workspaceFilter==='unknown'?!workspaces.some(w=>w.id&&w.id===a.space):a.space===this.workspaceFilter))).sort((a,b)=>agentAttentionOrder(a)-agentAttentionOrder(b));
+    const selection=workspaces.find(w=>w.id===this.workspaceFilter)?.label||(this.workspaceFilter==='unknown'?'Unknown':this.workspaceFilter==='all'?'All':'Unavailable');
+    const ordered=this.groupBySpace?agentWorkspaceGroups(filtered,inventory).filter(w=>w.agents.length):[{id:null,label:null,agents:filtered}];
     return v_flex().id('ops-agent-rail-root').size_full().bg(t.chrome).p(8).gap(6)
-      .child(this.railHeader(t,inventory,query?`Agents (${filtered.length}/${roster.length})`:`Agents (${roster.length})`,'agents'))
+      .child(this.railHeader(t,inventory,(query||this.workspaceFilter!=='all')?`Agents (${filtered.length}/${roster.length})`:`Agents (${roster.length})`,'agents'))
       .children(approvals||decisions?[h_flex().gap(5).flex_wrap().flex_none().items_center()
         .children(approvals?[badge(`${approvals} approval${approvals===1?'':'s'}`,tone('blocked',dark))]:[]).children(decisions?[badge(`${decisions} decision${decisions===1?'':'s'}`,tone('review',dark))]:[])]:[])
+      .child(h_flex().gap(4).flex_wrap().flex_none()
+        .child(button('ops-agent-workspace','Space: '+selection+' ▾',this.workspacePicker,t,(_,cx)=>{this.workspacePicker=!this.workspacePicker;cx.notify();}))
+        .child(button('ops-agent-group',this.groupBySpace?'Grouped':'By attention',this.groupBySpace,t,(_,cx)=>{this.groupBySpace=!this.groupBySpace;cx.notify();})))
+      .children(this.workspacePicker?[v_flex().id('ops-agent-workspaces').max_h(145).overflow_y_scrollbar().gap(3).flex_none()
+        .children([{id:'all',label:'All spaces'},...workspaces.map(w=>({id:w.id||'unknown',label:w.label}))].map(w=>button('ops-agent-space-'+w.id,w.label,this.workspaceFilter===w.id,t,(_,cx)=>{this.workspaceFilter=w.id;this.workspacePicker=false;cx.notify();})))]:[])
       .children(query?[text('Filtered by board search',t.muted,10).flex_none()]:[])
       .children(this.layoutError||!tracked.available?[text(this.layoutError||tracked.error,t.blocked,10).whitespace_normal().flex_none()]:[])
       .child(v_flex().id('ops-agent-rail-scroll').flex_1().min_h(0).overflow_y_scrollbar().gap(6)
-        .children(filtered.length?filtered.map(a=>{
+        .children(filtered.length?ordered.flatMap(g=>[...(g.label?[text(g.label+' ('+g.agents.length+')',t.muted,11).font_semibold().flex_none()]:[]),...g.agents.map(a=>{
           const c=agentTone(a.status,dark), context=describeTrackedContext(a,linearCurrent);
           const heading=h_flex().id(`ops-open-agent-${a.address}`).w_full().min_w(0).gap(5).items_center();
           const detail=v_flex().id(`ops-agent-detail-${a.address}`).w_full().min_w(0).gap(3);
           if(!a.background){
-            heading.cursor_pointer().hover(s=>s.bg(t.raised)).on_click(()=>this.focus(a.address));
+            heading.cursor_pointer().hover(s=>s.bg(controlStyle(t,a.focused).hover)).on_click(()=>this.focus(a.address));
             detail.cursor_pointer().on_click(()=>this.focus(a.address));
           }
           return v_flex().id(`ops-agent-${a.address}`).w_full().min_w(0).flex_none().gap(4).p(6).rounded(6).border(1)
             .border_color(a.needsYou?c.ink:a.decision?tone('review',dark).ink:a.focused?t.accent:t.border)
-            .bg(a.focused?t.raised:t.surface)
+            .bg(controlStyle(t,a.focused).fill)
             .on_mouse_down('right',(_,cx)=>{if(!a.background){cx.stop_propagation?.();this.renameAgent(a,cx);}})
             .child(heading
               .child(dot(c.ink))
@@ -313,7 +312,7 @@ export default class AgentRail extends View {
               .children(a.issueStatusType==='completed'&&isActiveAgent(a)?[text('Active agent on completed ticket',tone('review',dark).ink,10).whitespace_normal()]:[])
               .children(a.needsYou?[text(a.needsYou.detail,c.ink,10).whitespace_normal()]:[])
               .children(a.decision?[h_flex().gap(4).flex_wrap().child(badge('Decision needed',tone('review',dark))).child(text(a.background?'Review in Core':'Open to review',t.muted,10))]:[]));
-        }):[text(query?'No matching agents':'No live agents',t.muted,11)]))
+        })]):[text(query||this.workspaceFilter!=='all'?'No matching agents':'No live agents',t.muted,11)]))
       .child(text('Right-click an agent to name its pane',t.dim,10).whitespace_normal().flex_none());
   }
   render(){

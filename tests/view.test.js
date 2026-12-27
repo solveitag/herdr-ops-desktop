@@ -28,16 +28,18 @@ const pr=(number,extra={})=>({number,title:'Example PR',ticketKey:'DEV-1',headSh
 const github={version:1,source:'github',repository:'example-org/nimbus',project:'Project Nimbus',fetchedAt:now,prs:[pr(1,{draft:true,checks:'FAILURE'}),pr(2,{review:'REVIEW_REQUIRED'}),pr(3,{state:'MERGED',closedAt:now})]};
 const list=[{address:'t1',pane:'p1',title:'DEV-2 work',tab_name:'DEV-1',pane_name:'Example QA',space_name:'Example Workspace',status:'working',program:{name:'Codex'},focused:true}];
 const theme=new Proxy({},{get:(_,p)=>String(p)});
-function view({nativeLink=true,modName='engineering-ops',props=undefined,agentList=list,sharedState=new Map(),sharedAvailable=true,terminalList=[],localFiles=null,appearance={dark:true},onRun=null,spaceList=null,machineList=null,paneList=null,serviceCommands=true,nativeHome='/fabricated',folderPicker=null}={}){
+function view({nativeImage=false,nativeLink=true,modName='engineering-ops',props=undefined,agentList=list,sharedState=new Map(),sharedAvailable=true,terminalList=[],localFiles=null,appearance={dark:true},onRun=null,spaceList=null,machineList=null,paneList=null,serviceCommands=true,nativeHome='/fabricated',folderPicker=null,coreCommand=null}={}){
   const calls=[];let checking=true;let stackChild="ops-workspace";
   const kit={View:class{},div:()=>element()};
+  if(nativeImage)kit.image=path=>element('image').path(path);
   const base={h_flex:()=>element('row'),v_flex:()=>element('column'),
     InputState:{new:({value='',placeholder})=>{let current=value;const handlers={};return {placeholder,focused:false,focus(){this.focused=true;},value:()=>current,on:(event,fn)=>{handlers[event]=fn;},set_value:v=>{current=v;handlers.change?.({},cx);}};}},
     Input:{new:state=>element('input').state(state)},
     TextView:{markdown:(id,md)=>element('markdown').id(id).child(md)}};
   if(nativeLink) base.Link={new:id=>element('link').id(id)};
-  const herdr={agents:()=>agentList,terminals:()=>terminalList,panes:()=>paneList??[{pane:'p1',branch:'main'}],appHome:()=>nativeHome,readTextFile(path){if(localFiles)return localFiles.get(path)??null;throw new Error('Unexpected file read');},writeTextFile(path,value,expected){if(!localFiles)throw new Error('Unexpected file write');if((localFiles.get(path)??null)!==expected)throw new Error('Conflict');localFiles.set(path,value);},checking:()=>checking,theme:()=>theme,settings:()=>appearance,commands:()=>[{name:'layout.resize'},{name:'pane.rename'},{name:'layout.select'},{name:'space.select'},...(serviceCommands?[{name:'space.new'}]:[])],layout:()=>({id:'root',type:'column',children:[{id:'ops-terminal-stack',type:'stack',active:stackChild}]}),run:(name,args)=>{calls.push([name,args]);if(name==='layout.select')stackChild=args.child;onRun?.(name,args);}};
+  const herdr={agents:()=>agentList,terminals:()=>terminalList,panes:()=>paneList??[{pane:'p1',branch:'main'}],appHome:()=>nativeHome,readTextFile(path){if(localFiles)return localFiles.get(path)??null;throw new Error('Unexpected file read');},writeTextFile(path,value,expected){if(!localFiles)throw new Error('Unexpected file write');if((localFiles.get(path)??null)!==expected)throw new Error('Conflict');localFiles.set(path,value);},checking:()=>checking,theme:()=>theme,settings:()=>appearance,commands:()=>[{name:'layout.resize'},{name:'pane.rename'},{name:'layout.select'},{name:'space.select'},...(serviceCommands?[{name:'space.new'}]:[]),...(coreCommand?[{name:'terminal.park'},{name:'tab.rename'}]:[])],layout:()=>({id:'root',type:'column',children:[{id:'ops-terminal-stack',type:'stack',active:stackChild}]}),run:(name,args)=>{calls.push([name,args]);if(name==='layout.select')stackChild=args.child;onRun?.(name,args);}};
   if(folderPicker)herdr.pickFolder=folderPicker;
+  if(coreCommand)herdr.hc=coreCommand;
   if(spaceList!==null)herdr.spaces=()=>spaceList;
   if(machineList!==null)herdr.machines=()=>machineList;
   if(sharedAvailable){herdr.shared=key=>sharedState.get(key);herdr.setShared=(key,value)=>{sharedState.set(key,value);};}
@@ -161,6 +163,7 @@ test('compact fixed-height headers leave the remaining vertical space to content
       const tree=v.render(cx);
       const wide=width>=1200;
       const rows=wide?['ops-title-row','ops-project-row']:['ops-title-row','ops-nav-row','ops-project-row'];
+      if(mode==='board'){assert.ok(id(tree,'ops-label-open'));assert.ok(!id(tree,'ops-label-filters'));}
       for(const key of rows) assertBoundedToolbar(tree,key);
       if(wide) assert.ok(!id(tree,'ops-nav-row'),'wide header uses reclaimed third row');
       const body=tree.kids[rows.length];
@@ -171,6 +174,7 @@ test('compact fixed-height headers leave the remaining vertical space to content
       if(mode==='prs'){
         assertBoundedToolbar(tree,'ops-pr-meta');
         assertBoundedToolbar(tree,'ops-pr-filters');
+        assertBoundedToolbar(tree,'ops-pr-search');
         assert.ok('flex_1' in id(tree,'ops-pr-scroll').props);
       }
       if(mode==='board'&&width<1040){
@@ -870,8 +874,8 @@ test('search has a visible native field, focus target, active accent and bounded
      const frame=id(tree,'ops-search-field');
      assert.ok(frame);
      assert.equal(frame.props.border,1);
-     assert.equal(frame.props.border_color,dark?'muted':model.OPS_LIGHT_THEME.muted);
-     assert.equal(frame.props.bg,dark?'raised':model.OPS_LIGHT_THEME.raised);
+     assert.equal(frame.props.border_color,dark?'muted':model.OPS_LIGHT_THEME.border);
+     assert.equal(frame.props.bg,dark?'raised':model.OPS_LIGHT_THEME.field);
      assert.equal(frame.props.h,30);
      assert.match(strings(frame),/Search/);
      assert.equal(id(frame,'ops-ticket-search').props.state.placeholder,'Ticket ID or agent');
@@ -882,7 +886,7 @@ test('search has a visible native field, focus target, active accent and bounded
      tree=board.render(cx);
      assert.equal(id(tree,'ops-search-field').props.border_color,dark?'accent':model.OPS_LIGHT_THEME.accent);
      click(tree,'ops-search-clear');
-     assert.equal(id(board.render(cx),'ops-search-field').props.border_color,dark?'muted':model.OPS_LIGHT_THEME.muted);
+     assert.equal(id(board.render(cx),'ops-search-field').props.border_color,dark?'muted':model.OPS_LIGHT_THEME.border);
    }
  }
  click(board.render(cx),'ops-settings');
@@ -898,15 +902,15 @@ test('board lanes and agent indicators follow the same native appearance on re-r
  const statusColor=()=>flatten(id(rail.render(cx),'ops-agent-t1')).find(n=>n?.kids?.includes('working'))?.props.text_color;
  assert.equal(statusColor(),'#7DD3FC');
  appearance.dark=false;
- assert.equal(id(board.render(cx),'lane-column-working').props.bg,'#EEF7FC');
+ assert.equal(id(board.render(cx),'lane-column-working').props.bg,model.engineeringTone('working',false).wash);
  assert.equal(statusColor(),'#075985');
  let tree=board.render(cx);
  assert.equal(id(tree,'engineering-ops-root').props.bg,model.OPS_LIGHT_THEME.chrome);
  assert.equal(id(rail.render(cx),'ops-agent-rail-root').props.bg,model.OPS_LIGHT_THEME.chrome);
  click(tree,'ops-health-nav');tree=board.render(cx);
  assert.equal(id(tree,'sync-health-github').props.bg,model.OPS_LIGHT_THEME.surface);
- assert.equal(id(tree,'sync-health-github').props.border_color,model.OPS_LIGHT_THEME.border);
- assert.equal(id(tree,'ops-health-nav').props.bg,model.OPS_LIGHT_THEME.raised);
+ assert.equal(id(tree,'sync-health-github').props.border_color,model.OPS_LIGHT_THEME.panelBorder);
+ assert.equal(id(tree,'ops-health-nav').props.bg,model.OPS_LIGHT_THEME.selected);
  click(tree,'ops-board');
  appearance.dark=true;
  assert.equal(id(board.render(cx),'lane-column-working').props.bg,'#172C3D');
@@ -1299,18 +1303,18 @@ test('Help changelog presents curated release milestones, links and offline sear
    let tree=v.render(cx),article=id(tree,'help-article');
    const content=strings(article);
    assert.ok(content.includes('What is new'));
-   const titles=['v0.4.2: Service recovery','v0.4.1: Structured agent reports','v0.4.0: Guided setup','v0.3.9: Current agent assignments','v0.3.8: Integration health','v0.3.7: Workspaces and service controls','v0.3.6: Delivery and project dashboards','v0.3.5: Local activity history','v0.3.2 to v0.3.4: Attention and activity'];
+   const titles=['v0.4.6: Workspace dashboards and preferences','v0.4.5: Workspace agents','v0.4.4: Ticket and PR filters','v0.4.3: Independent bridge startup','v0.4.2: Service recovery','v0.4.1: Structured agent reports','v0.4.0: Guided setup','v0.3.9: Current agent assignments','v0.3.8: Integration health','v0.3.7: Workspaces and service controls','v0.3.6: Delivery and project dashboards','v0.3.5: Local activity history','v0.3.2 to v0.3.4: Attention and activity'];
    let last=-1;
    for(const title of titles){const at=content.indexOf(title);assert.ok(at>last,title);last=at;}
    assert.match(content,/tmux.*host reboot/);
    assert.ok(!content.includes('python3 scripts/services.py'));
-   click(tree,'help-section-changelog-0-open');
+   click(tree,'help-section-changelog-3-open');
    assert.equal(v.helpTopic,'recovery');
    assert.ok(strings(id(v.render(cx),'help-article')).includes('--tmux start'));
    v.helpSearchInput.set_value('changelog tmux');
    tree=v.render(cx);
    assert.match(strings(id(tree,'help-article')),/1 matching section.*Changelog.*v0.4.2: Service recovery/);
-   click(tree,'help-result-changelog-0');
+   click(tree,'help-result-changelog-4');
    assert.equal(v.helpTopic,'changelog');
    assert.equal(v.helpQuery,'');
    click(v.render(cx),'help-back');
@@ -1768,4 +1772,233 @@ test('structured report view shows scoped requests without launching or changing
  v.project='Project Harbor';
  assert.doesNotMatch(strings(v.render(cx)),/Which export method/);
  assert.equal(calls.length,0);
+});
+
+
+test('Services independent startup is explicit and never silently retains owned capability flags',async()=>{
+ const profile={...sampleServiceProfile,bridgeRepo:'/home/example/mobile',approvals:true};
+ const files=new Map([[localServiceFile,JSON.stringify(profile)]]);
+ const {instance:v,calls}=view({localFiles:files});
+ await click(v.render(cx),'ops-services');await drainJobs();
+ click(v.render(cx),'services-edit');
+ click(v.render(cx),'services-external-bridge');
+ assert.ok(!id(v.render(cx),'services-flag-approvals'));
+ v.serviceInputs.bridgeRepo.set_value('');
+ await click(v.render(cx),'services-save');await drainJobs();
+ assert.match(strings(v.render(cx)),/Choose the existing independently managed mobile checkout/);
+ assert.deepEqual(JSON.parse(files.get(localServiceFile)),profile);
+ v.serviceInputs.bridgeRepo.set_value('/home/example/mobile');
+ await click(v.render(cx),'services-save');await drainJobs();
+ assert.deepEqual(JSON.parse(files.get(localServiceFile)),{...profile,approvals:false,externalBridge:true});
+ assert.match(strings(v.render(cx)),/Start provider workers/);
+ click(v.render(cx),'services-review-start');
+ assert.ok(v.serviceReview.argv.includes('--bridge-external'));
+ assert.ok(!v.serviceReview.argv.includes('--bridge-approvals'));
+ assert.deepEqual(calls,[]);
+ click(v.render(cx),'services-edit');
+ click(v.render(cx),'services-external-bridge');
+ assert.equal(v.serviceFlags.approvals,false);
+ assert.deepEqual(calls,[]);
+});
+
+test('desktop uses the mobile mark once at the start of the title without growing the header',()=>{
+ for(const nativeImage of [false,true]){
+  for(const dark of [false,true]){
+   const {instance:v,calls}=view({nativeImage,appearance:{dark}});
+   for(const width of [650,1199,1200,1600]){
+    v.width=width;
+    for(const mode of ['board','prs','help','services']){
+     v.mode=mode;
+     const tree=v.render(cx),row=id(tree,'ops-title-row'),brand=id(row,'ops-brand-title');
+     const mark=id(brand,'ops-brand-mark');
+     assert.equal(brand.kids[0],mark);
+     assert.equal(mark.props.size,26);
+     assert.equal(mark.props.bg,'#122335');
+     assert.ok('flex_none' in mark.props);
+     assert.equal(flatten(tree).filter(n=>n?.props?.id==='ops-brand-mark').length,1);
+     assert.match(strings(brand),/Engineering Ops/);
+     assert.ok(id(row,'ops-app-version'));
+     assertBoundedToolbar(tree,'ops-title-row');
+     const image=id(mark,'ops-brand-image');
+     if(nativeImage){
+      assert.equal(image.props.path,'mods/engineering-ops/ops-brand.svg');
+      assert.equal(image.props.size,26);
+     }else assert.equal(image,undefined);
+     for(const color of ['#B9A6F9','#68CAF0','#70E0B3','#F9CA67']){
+      assert.ok(flatten(mark).some(n=>n?.props?.bg===color),color);
+     }
+    }
+   }
+   assert.deepEqual(calls,[]);
+  }
+ }
+ const asset=fs.readFileSync(new URL('../mods/engineering-ops/ops-brand.svg',import.meta.url),'utf8');
+ assert.match(asset,/viewBox="16 16 76 76"/);
+ for(const color of ['#122335','#B9A6F9','#68CAF0','#70E0B3','#F9CA67']){
+  assert.ok(asset.includes(color),color);
+ }
+ assert.doesNotMatch(asset,/<script|(?:href|src)=/i);
+});
+
+test('board labels filter locally and PR search combines with status without changing scope',()=>{
+  const {instance:v,calls}=view();
+  v.snapshot={...v.snapshot,issues:[
+    {...issue,labels:[{id:'qa',name:'Ready for QA'}],labelsComplete:true},
+    {...issue,identifier:'DEV-3',title:'Another ticket',labels:[],labelsComplete:true}
+  ]};
+  v.showReview=true;
+  let tree=v.render(cx);
+  assert.match(strings(tree),/Ready for QA/);
+  click(tree,'ops-label-open');
+  tree=v.render(cx);
+  click(tree,'ops-label-choice-2');
+  click(v.render(cx),'ops-label-apply');
+  tree=v.render(cx);
+  assert.ok(id(tree,'issue-DEV-1'));
+  assert.ok(!id(tree,'issue-DEV-3'));
+  v.showPRs(null,cx);
+  v.prSearchInput.set_value('#2');
+  tree=v.render(cx);
+  assert.ok(id(tree,'pr-2')||strings(tree).includes('#2'));
+  click(tree,'pr-filter-draft');
+  assert.match(strings(v.render(cx)),/No PRs in this view/);
+  assert.deepEqual(v.labelFilters,['label:qa']);
+  assert.deepEqual(calls,[]);
+});
+
+test('compact chooser searches, multi-selects, applies any/all and cancels without changing board',()=>{
+  const {instance:v,calls}=view();
+  const a={id:'qa',name:'QA'},b={id:'feature',name:'Feature'};
+  v.snapshot={...v.snapshot,issues:[
+    {...issue,identifier:'DEV-1',labels:[a],labelsComplete:true},
+    {...issue,identifier:'DEV-2',labels:[a,b],labelsComplete:true},
+    {...issue,identifier:'DEV-3',labels:[b],labelsComplete:true},
+    {...issue,identifier:'DEV-4',labels:[],labelsComplete:true}
+  ]};v.showReview=true;v.width=1200;
+  let tree=v.render(cx);assert.ok(!id(tree,'ops-label-filters'));
+  click(tree,'ops-label-open');tree=v.render(cx);
+  assert.ok(id(tree,'ops-label-list'));
+  assert.ok('overflow_y_scrollbar' in id(tree,'ops-label-list').props);
+  v.labelSearchInput.set_value('QA');tree=v.render(cx);
+  assert.match(strings(tree),/QA/);assert.ok(!strings(tree).includes('Feature'));
+  click(tree,'ops-label-choice-1');
+  v.labelSearchInput.set_value('Feature');tree=v.render(cx);
+  click(tree,'ops-label-choice-1');
+  click(v.render(cx),'ops-label-all');
+  click(v.render(cx),'ops-label-apply');tree=v.render(cx);
+  assert.ok(id(tree,'issue-DEV-2'));assert.ok(!id(tree,'issue-DEV-1'));
+  assert.ok(!id(tree,'issue-DEV-3'));assert.ok(!id(tree,'issue-DEV-4'));
+  assert.match(strings(tree),/2 labels \(all\)/);
+  click(tree,'ops-label-open');click(v.render(cx),'ops-label-any');
+  click(v.render(cx),'ops-label-cancel');assert.equal(v.labelMatchAll,true);
+  click(v.render(cx),'ops-label-open');click(v.render(cx),'ops-label-any');
+  click(v.render(cx),'ops-label-apply');tree=v.render(cx);
+  assert.ok(id(tree,'issue-DEV-1'));assert.ok(id(tree,'issue-DEV-3'));
+  click(tree,'ops-label-clear');tree=v.render(cx);assert.ok(id(tree,'issue-DEV-4'));
+  assert.deepEqual(calls,[]);
+});
+
+
+test('light selection, search and passive surfaces are distinct across both mods; dark restores native colors',()=>{
+ const appearance={dark:false}, light=model.OPS_LIGHT_THEME;
+ const {instance:board,calls}=view({appearance});
+ const {instance:rail,calls:railCalls}=view({appearance,modName:'engineering-ops-agents'});
+ board.snapshot={...board.snapshot,issues:[{...issue,status:'In Progress',statusType:'started',labels:[{id:'qa',name:'QA'}],labelsComplete:true}]};
+ for(const width of [650,1600]){
+  board.width=width;
+  let tree=board.render(cx);
+  assert.equal(id(tree,'ops-board').props.bg,light.selected);
+  assert.equal(id(tree,'ops-board').props.border_color,light.accent);
+  assert.equal(id(tree,'ops-prs').props.bg,light.surface);
+  const hover=element();id(tree,'ops-prs').props.hover(hover);assert.equal(hover.props.bg,light.hover);
+  if(width>=1040)assert.equal(id(tree,'issue-DEV-1').props.border_color,light.panelBorder);
+  assert.equal(id(rail.render(cx),'ops-agent-t1').props.bg,light.selected);
+  click(tree,'ops-label-open');tree=board.render(cx);
+  assert.equal(id(tree,'ops-label-choice-0').props.bg,light.selected);
+  assert.equal(id(tree,'ops-label-search-frame').props.bg,light.field);
+  board.labelSearchInput.set_value('QA');tree=board.render(cx);
+  assert.equal(id(tree,'ops-label-search-frame').props.border_color,light.accent);
+  click(tree,'ops-label-choice-1');tree=board.render(cx);
+  assert.equal(id(tree,'ops-label-choice-1').props.bg,light.selected);
+  click(tree,'ops-label-cancel');tree=board.render(cx);
+  click(tree,'ops-prs');tree=board.render(cx);
+  assert.equal(id(tree,'ops-prs').props.bg,light.selected);
+  const inputParent=flatten(tree).find(n=>n?.kids?.some(k=>k?.props?.id==='ops-pr-search-input'));
+  assert.equal(inputParent.props.bg,light.field);
+  click(tree,'ops-board');
+ }
+ appearance.dark=true;
+ let tree=board.render(cx);
+ assert.equal(id(tree,'ops-board').props.bg,'raised');
+ assert.equal(id(tree,'ops-board').props.border_color,'accent');
+ assert.equal(id(rail.render(cx),'ops-agent-t1').props.bg,'raised');
+ assert.deepEqual(calls,[]);assert.deepEqual(railCalls,[]);
+});
+
+
+test('light Services and Help retain distinct search fields and card boundaries without service actions',async()=>{
+ const light=model.OPS_LIGHT_THEME;
+ const {instance:v,calls}=view({appearance:{dark:false},localFiles:new Map(),nativeHome:'C:\\Users\\Example\\.config\\herdr-app'});
+ await click(v.render(cx),'ops-services');await drainJobs();
+ for(const width of [650,1600]){
+  v.width=width;let tree=v.render(cx);
+  assert.equal(id(tree,'services-status-0').props.border_color,light.panelBorder);
+  const inputParent=flatten(tree).find(n=>n?.kids?.some(k=>k?.props?.id==='services-field-distro'));
+  assert.equal(inputParent.props.bg,light.field);assert.equal(inputParent.props.border_color,light.border);
+  click(tree,'ops-help');tree=v.render(cx);
+  assert.equal(id(tree,'help-search-box').props.bg,light.field);
+  v.helpSearchInput.set_value('startup');tree=v.render(cx);
+  assert.equal(id(tree,'help-search-box').props.border_color,light.accent);
+  click(tree,'help-back');
+ }
+ assert.deepEqual(calls,[]);
+});
+
+test('workspace rail groups exact IDs, includes unknown agents and retains global alert count',()=>{
+ const spaceList=[{id:'local/spaa',name:'Atlas',machine:'local',tabs:[]},{id:'local/spbb',name:'Boreal',machine:'local',tabs:[]}];
+ const machineList=[{name:'local',layout:'ready'}];
+ const agentList=[{...list[0],address:'local/t1',space:'local/spaa',status:'done',pane_name:'Lead'},
+   {...list[0],address:'local/t2',space:'local/spbb',status:'blocked',pane_name:'Review'},
+   {...list[0],address:'local/t3',space:null,pane_name:'Unknown'}];
+ const {instance:v}=view({modName:'engineering-ops-agents',agentList,spaceList,machineList});
+ let tree=v.render(cx);
+ assert.match(strings(tree),/Atlas \(1\).*Lead.*Boreal \(1\).*Review.*Workspace unknown/);
+ click(tree,'ops-agent-workspace');click(v.render(cx),'ops-agent-space-local/spaa');
+ tree=v.render(cx);assert.ok(id(tree,'ops-agent-local/t1'));assert.ok(!id(tree,'ops-agent-local/t2'));
+ click(tree,'ops-agent-workspace');click(v.render(cx),'ops-agent-space-all');
+ click(v.render(cx),'ops-agent-group');assert.ok(!strings(v.render(cx)).includes('Atlas (1)'));
+});
+test('public agent rail does not offer terminal move actions',()=>{
+ const agentList=[{...list[0],address:'local/t1',space:'local/spaa',status:'done'}];
+ const spaceList=[{id:'local/spaa',name:'Source',machine:'local',tabs:[]},{id:'local/spbb',name:'Target',machine:'local',tabs:[]}];
+ const machineList=[{name:'local',layout:'ready'}];
+ const {instance:v,calls}=view({modName:'engineering-ops-agents',agentList,spaceList,machineList,coreCommand:()=>{throw Error('unexpected write')}});
+ assert.ok(!id(v.render(cx),'ops-move-agent-local/t1'));
+ assert.deepEqual(calls,[]);
+});
+
+test('workspace dashboard and feedback use native inventory and fixed public links without writes',()=>{
+ const {instance:v,calls}=view({spaceList:[{id:'local/spaa',machine:null,name:'Example workspace'}],machineList:[{name:null,layout:'ready'}]});
+ click(v.render(cx),'ops-workspaces-nav');
+ assert.match(strings(v.render(cx)),/Workspace dashboard.*Example workspace/);
+ click(v.render(cx),'ops-help');click(v.render(cx),'help-topic-feedback');
+ const tree=v.render(cx);assert.match(strings(tree),/public GitHub pages.*Nothing from your workspace is attached/);
+ assert.match(id(tree,'help-section-feedback-0-feedback-0').props.href,/^https:\/\/github\.com\/solveitag\/herdr-ops-desktop\/issues\/new/);
+ assert.deepEqual(calls,[]);
+});
+
+test('saved view writes only local filter preferences, restores explicit selection and rejects scope change',async()=>{
+ const localFiles=new Map();
+ const {instance:v,calls}=view({localFiles});
+ const configPath='/fabricated/data/engineering-ops/integration-config.json',prefsPath='/fabricated/data/engineering-ops/view-preferences.json';
+ v.activeRaw=JSON.stringify(v.config);localFiles.set(configPath,v.activeRaw);
+ v.project='Project Nimbus';v.labelFilters=['none'];v.prFilter='failed';v.lane='review';v.showReview=true;
+ await v.changeViewPrefs('save',0,cx);
+ assert.deepEqual(JSON.parse(localFiles.get(prefsPath)).slots[0],{project:'Project Nimbus',labels:['none'],matchAll:false,prFilter:'failed',lane:'review',showReview:true,showBacklog:false});
+ v.project='All';v.labelFilters=[];v.prFilter='all';v.lane='working';
+ await v.changeViewPrefs('apply',0,cx);
+ assert.equal(v.project,'Project Nimbus');assert.equal(v.prFilter,'failed');assert.deepEqual(v.labelFilters,['none']);
+ localFiles.set(configPath,'changed');
+ v.project='All';await v.changeViewPrefs('apply',0,cx);
+ assert.equal(v.project,'All');assert.deepEqual(calls,[]);
 });
